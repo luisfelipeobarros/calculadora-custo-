@@ -33,7 +33,11 @@
     return n == null || isNaN(n) ? null : n;
   }
 
-  var PARAMETROS_PADRAO = { periodoDias: 60, coberturaDias: 30, baixoGiroMax: 0, compraMinima: 1, minVendasFeitas: 3, pedidoVelhoDias: 60 };
+  var PARAMETROS_PADRAO = { periodoDias: 60, coberturaDias: 30, baixoGiroMax: 0, compraMinima: 1, minVendasFeitas: 3, pedidoVelhoDias: 60, corrigirFalta: true };
+  // Correcao pela falta de estoque: a media divide pelos dias COM estoque,
+  // mas nunca por menos que isto — senao 3 pecas vendidas no unico dia em
+  // que houve estoque virariam sugestao de 90 (visto no relatorio real).
+  var MIN_DIAS_COM_ESTOQUE = 30;
   // Classes do sistema que o app de Etiquetas controla (piso ceramico,
   // revestimento ceramico, porcelanato) — a coluna Ordem_Classe do relatorio.
   var CLASSES_PISOS = ['10000', '10016', '10002'];
@@ -52,7 +56,10 @@
     fornecedor: /^fornecedor/, classe: /^ordem[ _]?classe|^classe$/,
     dataInicial: /^data[ _]?inicial/, dataFinal: /^data[ _]?final/,
     ultCompraQtd: /^qtde?\.? ?ult\.? ?compra/, ultCompra: /^ult\.? ?compra/,
-    custo: /^c\.? ?nf-?e|^custo|^preco (de )?compra/, transacoes: /^qtd\.? ?vendas feitas|^vendas feitas|^transacoes/
+    custo: /^c\.? ?nf-?e|^custo|^preco (de )?compra/, transacoes: /^qtd\.? ?vendas feitas|^vendas feitas|^transacoes/,
+    // Relatorio "Compras Radar" (23/12/2026): dias do periodo que fecharam
+    // sem estoque, e ha' quantos dias seguidos esta' zerado (ate' ontem).
+    diasZerado: /^dias zerad/, zeradoHa: /^zerado ha/
   };
 
   // matriz: linhas da planilha. Devolve { itens, problemas }.
@@ -103,6 +110,8 @@
         var uc = App.dataDeCelula(celula(linha, 'ultCompra'));
         it.ultimaCompra = uc ? { em: uc, qtd: num(celula(linha, 'ultCompraQtd')), preco: it.custo } : null;
       }
+      if (pos.diasZerado != null) it.diasZerado = Math.max(0, num(celula(linha, 'diasZerado')) || 0);
+      if (pos.zeradoHa != null) it.zeradoHa = Math.max(0, num(celula(linha, 'zeradoHa')) || 0);
       itens.push(it);
     });
     if (completo && !periodo) problemas.push('colunas Data_Inicial/Data_Final sem data legível: o período fica o configurado');
@@ -122,6 +131,8 @@
       if (it.custo != null) p.c = it.custo;
       if (it.transacoes != null) p.t = it.transacoes;
       if (it.ultimaCompra) { p.ud = it.ultimaCompra.em; if (it.ultimaCompra.qtd != null) p.uq = it.ultimaCompra.qtd; }
+      if (it.diasZerado > 0) p.z = it.diasZerado; // zero nao se grava: economiza bytes
+      if (it.zeradoHa > 0) p.h = it.zeradoHa;
       produtos[it.codigo] = p;
     });
     var antes = (atual && atual.produtos) || {};
@@ -279,17 +290,28 @@
       var ean = soDigitos(p.e);
       var eanRepetido = !!(ean && usoEan[ean] > 1);
       var vendas = Number(p.v) || 0, estoque = Number(p.q) || 0;
-      var mediaDia = vendas / periodo;
+      var transacoes = p.t == null ? null : Number(p.t);
+      // Venda concentrada: muita quantidade em poucas vendas (um pedido
+      // grande) nao e' giro — a sugestao fica para conferir, fora da soma.
+      var concentrada = transacoes != null && vendas > 0 && transacoes < par.minVendasFeitas;
+      // Falta de estoque: quem ficou zerado parte do periodo nao vendeu
+      // porque nao tinha. A media passa a dividir pelos dias COM estoque
+      // (nunca menos que MIN_DIAS_COM_ESTOQUE). Fica de fora: a venda
+      // concentrada, e o produto que fechou zerado TODOS os dias e mesmo
+      // assim vendeu — e' encomenda (entra e sai no mesmo dia), nao falta.
+      var diasZerado = Math.min(periodo, Number(p.z) || 0);
+      var comEstoque = periodo - diasZerado;
+      var mediaBruta = vendas / periodo;
+      var mediaDia = mediaBruta;
+      if (par.corrigirFalta !== false && diasZerado > 0 && comEstoque > 0 && vendas > 0 && !concentrada) {
+        mediaDia = Math.max(mediaBruta, vendas / Math.max(comEstoque, Math.min(periodo, MIN_DIAS_COM_ESTOQUE)));
+      }
       var cobertura = mediaDia > 0 ? estoque / mediaDia : null; // null = sem venda no periodo
       var ficha = fichas[codigoNorm(codigo)] || fichas[codigo] || null;
       // Custo: o da ultima compra (relatorio) vale mais que o da ficha.
       var custo = p.c > 0 ? Number(p.c) : (ficha && ficha.custo > 0 ? ficha.custo : null);
       var c = cart[codigoNorm(codigo)] || cart[codigo] || null;
       var m = (ean && !eanRepetido && mov[ean]) || null;
-      var transacoes = p.t == null ? null : Number(p.t);
-      // Venda concentrada: muita quantidade em poucas vendas (um pedido
-      // grande) nao e' giro — a sugestao fica para conferir, fora da soma.
-      var concentrada = transacoes != null && vendas > 0 && transacoes < par.minVendasFeitas;
       // Carteira so' conta enquanto e' pedido vivo: com recebimento DEPOIS
       // da data do pedido ela foi entregue; com nota faturada depois dele
       // o pedido virou a nota (ja' conta no faturado, nao soma duas vezes);
@@ -349,6 +371,10 @@
       var flags = {
         comprar: sugestao > 0 && !pedidoFeito && !concentrada,
         conferir: sugestao > 0 && !pedidoFeito && concentrada,
+        // Em falta: zerado agora e com venda no periodo. "Sem pedido" e' o
+        // que nao tem nada a caminho nem marca de pedido feito.
+        emFalta: estoque <= 0 && vendas > 0 && !naoRepor,
+        faltaSemPedido: estoque <= 0 && vendas > 0 && !naoRepor && !pedidoFeito && !(carteiraQtd > 0 || faturadoQtd > 0),
         chegando: carteiraQtd > 0 || faturadoQtd > 0,
         carteira: carteiraQtd > 0,
         faturado: faturadoQtd > 0,
@@ -362,7 +388,9 @@
         codigo: codigo, nome: nome, ean: ean, naoRepor: naoRepor, eanRepetido: eanRepetido, classe: p.k || '',
         vendas: vendas, valor: Number(p.r) || 0, estoque: estoque, transacoes: transacoes, concentrada: concentrada,
         estoqueAnterior: anterior[codigo] != null ? Number(anterior[codigo]) : null,
-        mediaDia: mediaDia, coberturaDias: cobertura == null ? null : Math.round(cobertura),
+        mediaDia: mediaDia, mediaBruta: mediaBruta, corrigida: mediaDia > mediaBruta,
+        diasZerado: diasZerado, zeradoHa: estoque <= 0 ? (Number(p.h) || 0) : 0,
+        coberturaDias: cobertura == null ? null : Math.round(cobertura),
         fornecedor: p.f || (ficha && ficha.fornecedor) || (c && c.fornecedor) || (m && m.faturado && m.faturado.fornecedor) || '',
         custo: custo, custoDe: p.c > 0 ? 'última compra' : (custo != null ? 'cadastro' : null),
         venda: ficha && ficha.venda > 0 ? ficha.venda : null,
@@ -378,6 +406,7 @@
 
   var ABAS = {
     comprar: { rotulo: 'Comprar', flag: 'comprar' },
+    emFalta: { rotulo: 'Em falta', flag: 'emFalta' },
     conferir: { rotulo: 'Conferir', flag: 'conferir' },
     chegando: { rotulo: 'Chegando', flag: 'chegando' },
     carteira: { rotulo: 'Em carteira', flag: 'carteira' },
@@ -389,7 +418,7 @@
   };
 
   function contar(linhas) {
-    var c = { comprar: 0, valorComprar: 0, conferir: 0, chegando: 0, carteira: 0, faturado: 0, baixoGiro: 0, valorParado: 0, pedidoAntigo: 0, pedidoFeito: 0, todos: 0 };
+    var c = { comprar: 0, valorComprar: 0, emFalta: 0, faltaSemPedido: 0, conferir: 0, chegando: 0, carteira: 0, faturado: 0, baixoGiro: 0, valorParado: 0, pedidoAntigo: 0, pedidoFeito: 0, todos: 0 };
     (linhas || []).forEach(function (l) {
       c.todos++;
       Object.keys(l.flags).forEach(function (f) { if (l.flags[f] && c[f] != null) c[f]++; });
@@ -418,10 +447,12 @@
       return true;
     });
   }
+  // Em falta: o mais procurado (vendas feitas) primeiro.
   // Comprar: maior valor primeiro; baixo giro: maior valor parado; o resto: menor cobertura.
   function ordenar(linhas, aba) {
     return (linhas || []).slice().sort(function (a, b) {
       if (aba === 'comprar' || aba === 'conferir') return (b.valorSugestao || 0) - (a.valorSugestao || 0) || b.sugestao - a.sugestao;
+      if (aba === 'emFalta') return (b.transacoes || 0) - (a.transacoes || 0) || b.vendas - a.vendas;
       if (aba === 'baixoGiro') return (b.valorParado || 0) - (a.valorParado || 0) || b.estoque - a.estoque;
       if (aba === 'pedidoAntigo') return ((a.carteira && a.carteira.em) || '') < ((b.carteira && b.carteira.em) || '') ? -1 : 1;
       var ca = a.coberturaDias == null ? 1e9 : a.coberturaDias, cb = b.coberturaDias == null ? 1e9 : b.coberturaDias;
@@ -444,7 +475,8 @@
     return (linhas || []).map(function (l) {
       return {
         'Código': l.codigo, 'Produto': l.nome, 'Código de barras': l.ean, 'Fornecedor': l.fornecedor,
-        'Vendas no período': l.vendas, 'Vendas feitas': l.transacoes == null ? '' : l.transacoes, 'Média/dia': Math.round(l.mediaDia * 100) / 100,
+        'Vendas no período': l.vendas, 'Vendas feitas': l.transacoes == null ? '' : l.transacoes, 'Média/dia': Math.round(l.mediaDia * 100) / 100, 'Média/dia sem correção': Math.round(l.mediaBruta * 100) / 100,
+        'Dias zerado': l.diasZerado, 'Zerado há (dias)': l.zeradoHa,
         'Última compra': l.ultimaCompra ? l.ultimaCompra.em : '', 'Qtd últ. compra': l.ultimaCompra && l.ultimaCompra.qtd != null ? l.ultimaCompra.qtd : '',
         'Estoque': l.estoque, 'Estoque anterior': l.estoqueAnterior == null ? '' : l.estoqueAnterior,
         'Cobertura (dias)': l.coberturaDias == null ? '' : l.coberturaDias,
@@ -452,7 +484,7 @@
         'Faturado': l.faturado ? l.faturado.qtd : 0, 'Faturado em': l.faturado && l.faturado.em ? l.faturado.em : '',
         'Recebido em': l.recebido && l.recebido.em ? l.recebido.em : '', 'Qtd recebida': l.recebido ? l.recebido.qtd : '',
         'Sugestão': l.sugestao, 'Custo unit.': l.custo == null ? '' : l.custo, 'Valor sugerido': l.valorSugestao == null ? '' : l.valorSugestao,
-        'Situação': [l.flags.comprar ? 'comprar' : '', l.flags.conferir ? 'conferir (venda concentrada)' : '', l.flags.chegando ? 'chegando' : '', l.flags.baixoGiro ? 'baixo giro' : '', l.flags.pedidoAntigo ? 'pedido antigo (sem nota)' : '', l.flags.pedidoFeito ? 'pedido feito' : '', l.eanRepetido ? 'barras repetido' : ''].filter(Boolean).join(', ')
+        'Situação': [l.flags.comprar ? 'comprar' : '', l.flags.emFalta ? 'em falta' : '', l.flags.conferir ? 'conferir (venda concentrada)' : '', l.flags.chegando ? 'chegando' : '', l.flags.baixoGiro ? 'baixo giro' : '', l.flags.pedidoAntigo ? 'pedido antigo (sem nota)' : '', l.flags.pedidoFeito ? 'pedido feito' : '', l.eanRepetido ? 'barras repetido' : ''].filter(Boolean).join(', ')
       };
     });
   }
@@ -968,6 +1000,7 @@
     PARAMETROS_PADRAO: PARAMETROS_PADRAO,
     CLASSES_PISOS: CLASSES_PISOS,
     DIAS_PEDIDO_FEITO: DIAS_PEDIDO_FEITO,
+    MIN_DIAS_COM_ESTOQUE: MIN_DIAS_COM_ESTOQUE,
     ABAS: ABAS,
     lerPlanilhaVendas: lerPlanilhaVendas,
     resumoVendas: resumoVendas,

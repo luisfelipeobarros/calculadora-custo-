@@ -424,5 +424,32 @@ eq('catalogo gravado sem o mapa solto (um campo de texto so)', [typeof novo.doc.
   eq('eans com NCM 6907: nota cancelada fica de fora', [...N.eansComNcm(dN, ['6907'], { C1: { status: 'cancelada' } })], ['444']);
 }
 
+// ── Dias zerado: media corrigida pela falta e aba Em falta (23/12/2026) ──
+{
+  const cab = ['Fornecedor', 'Data_Inicial', 'Data_Final', 'Codigo', 'Nome', 'Codigo Barras', 'Estoque', 'Vendas', 'C. NF-e', 'Qtd. Vendas Feitas', 'Preço Cartão', 'Dias Zerado', 'Zerado Há'];
+  const lin = (cod, est, v, t, z, h, nome) => ['F', '23/09/2026', '22/12/2026', cod, nome || 'P' + cod, '9' + cod, est, v, 10, t, 50, z, h];
+  const lidoZ = N.lerPlanilhaVendas([cab, lin('1', 0, 910, 50, 46, 5), lin('2', 0, 3, 3, 90, 90), lin('3', 0, 6, 3, 91, 91),
+    lin('4', 0, 910, 2, 46, 5), lin('5', 100, 910, 50, 0, 0), lin('6', 0, 910, 50, 46, 0, '*FORA'), lin('7', 20, 910, 50, 46, 0)]);
+  eq('le Dias Zerado e Zerado Ha (e Preco Cartao nao vira custo)', [lidoZ.itens[0].diasZerado, lidoZ.itens[0].zeradoHa, lidoZ.itens[0].custo, lidoZ.periodo.dias], [46, 5, 10, 91]);
+  const docZ = N.resumoVendas(lidoZ.itens, '2026-12-23', 60, null, lidoZ.periodo);
+  eq('zero dias nao ocupa espaco no resumo', [docZ.produtos['1'].z, docZ.produtos['1'].h, 'z' in docZ.produtos['5'], 'h' in docZ.produtos['5']], [46, 5, false, false]);
+  const calc = (par) => { const m = {}; N.calcularRadar({ produtos: docZ.produtos, periodoDias: 91, parametros: par || {}, hoje: '2026-12-23' }).forEach(l => { m[l.codigo] = l; }); return m; };
+  const z = calc();
+  eq('46 de 91 dias zerado: divide pelos 45 com estoque (910/45), nao por 91', [Math.round(z['1'].mediaDia * 1000) / 1000, z['1'].mediaBruta, z['1'].corrigida, z['1'].sugestao], [20.222, 10, true, 607]);
+  eq('1 dia so com estoque: divide por 30, nao por 1 (3 vendidas nao viram 90)', [z['2'].mediaDia, z['2'].sugestao], [0.1, 3]);
+  eq('zerado todos os dias e vendeu = encomenda: sem correcao', [z['3'].corrigida, z['3'].sugestao], [false, 2]);
+  eq('venda concentrada nao e corrigida', [z['4'].corrigida, z['4'].flags.conferir], [false, true]);
+  eq('sem dia zerado nada muda', [z['5'].corrigida, z['5'].mediaDia], [false, 10]);
+  eq('correcao desligada volta a media do periodo', [calc({ corrigirFalta: false })['1'].mediaDia, calc({ corrigirFalta: false })['1'].sugestao], [10, 300]);
+  eq('em falta: zerado agora com venda; "nao repor" e quem tem estoque ficam fora', Object.keys(z).filter(c => z[c].flags.emFalta), ['1', '2', '3', '4']);
+  eq('zerado ha so vale para quem esta zerado', [z['1'].zeradoHa, z['7'].zeradoHa, z['7'].diasZerado], [5, 0, 46]);
+  const fz = N.calcularRadar({ produtos: docZ.produtos, periodoDias: 91, hoje: '2026-12-23', pedidos: { '1': { qtd: 5, em: '2026-12-20' } }, movimentos: { '92': { faturado: { qtd: 1, em: '2026-12-20' } } } });
+  eq('sem pedido: fora quem tem nota a caminho ou pedido feito', [N.contar(fz).emFalta, N.contar(fz).faltaSemPedido], [4, 2]);
+  eq('aba Em falta: o mais procurado primeiro', N.ordenar(N.filtrar(fz, { aba: 'emFalta' }), 'emFalta')[0].codigo, '1');
+  eq('Excel traz os dias', [N.linhasExcel([z['1']])[0]['Dias zerado'], N.linhasExcel([z['1']])[0]['Zerado há (dias)']], [46, 5]);
+  const antigo = N.lerPlanilhaVendas([cab.slice(0, 11), lin('1', 0, 910, 50, 46, 5).slice(0, 11)]);
+  eq('relatorio sem as colunas novas continua igual', [antigo.itens.length, 'diasZerado' in antigo.itens[0]], [1, false]);
+}
+
 console.log(problemas ? '  >>> ' + problemas + ' PROBLEMA(S)' : '  >>> tudo certo');
 process.exitCode = problemas ? 1 : 0;

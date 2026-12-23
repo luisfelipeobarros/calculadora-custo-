@@ -753,11 +753,12 @@ Tupan</textarea>
         </div>
       </div>
       <p class="nota-explicativa" style="margin-top:8px;">
-        Importe todo dia o relatório <strong>Produtos a Comprar (NF-e)</strong> do sistema (fornecedor, classe, período, última compra, estoque,
-        vendas e número de vendas feitas; o relatório de vendas simples também serve).
+        Importe todo dia o relatório <strong>Compras_Radar</strong> do sistema (fornecedor, classe, período, última compra, estoque,
+        vendas, número de vendas feitas e dias zerado; o Produtos a Comprar e o de vendas simples também servem, sem os dias zerado).
         Para cada produto o radar junta a <strong>carteira</strong>
         (itens de cotação com status "pedido") e o <strong>faturado / recebido</strong> (NF-e emitidas, pelo código de barras),
-        e sugere a compra: média diária × dias de cobertura − estoque − carteira − faturado. A mesma importação atualiza o
+        e sugere a compra: média diária × dias de cobertura − estoque − carteira − faturado. Com <strong>Corrigir pela falta</strong> ligado, a média de quem ficou zerado divide só pelos
+        dias com estoque (no mínimo 30), para a falta não parecer pouca venda. A mesma importação atualiza o
         estoque dos pisos no app de Etiquetas.
       </p>
       <div class="msg-mono" id="radarMsg"></div>
@@ -769,6 +770,7 @@ Tupan</textarea>
         <div><label for="rdMinimo" class="rd-rot">Compra mínima (unid.)</label><input type="number" id="rdMinimo" value="1" min="0" step="1" class="rd-num"></div>
         <div><label for="rdPedidoVelho" class="rd-rot" title="Pedido na carteira sem nota há mais que isto é cotação que ninguém atualizou: sai de Chegando e não desconta da compra">Pedido antigo (dias)</label><input type="number" id="rdPedidoVelho" value="60" min="1" step="1" class="rd-num"></div>
         <div><label for="rdMinVendas" class="rd-rot" title="Com menos vendas feitas que isto, a quantidade vendida pode ser um pedido só: a sugestão vai para Conferir">Mín. vendas feitas</label><input type="number" id="rdMinVendas" value="3" min="0" step="1" class="rd-num"></div>
+        <div><span class="rd-rot">Média</span><label for="rdCorrigir" title="Divide a venda só pelos dias em que havia estoque (no mínimo 30). Venda concentrada e encomenda não são corrigidas." style="display:flex; align-items:center; gap:6px; padding:8px 0; font-size:14px; cursor:pointer;"><input type="checkbox" id="rdCorrigir" checked style="width:auto;"> Corrigir pela falta</label></div>
       </div>
 
       <div class="etq-resumo" id="radarResumo" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:12px;"></div>
@@ -1011,7 +1013,7 @@ Tupan</textarea>
 <script src="fiscal-nucleo.js?v=5"></script>
 <!-- O catalogo da pesquisa em lote por planilha (aba Concorrentes). -->
 <script src="concorrentes-nucleo.js?v=7"></script>
-<script src="radar-nucleo.js?v=12"></script>
+<script src="radar-nucleo.js?v=13"></script>
 <script>
   if (window['pdfjsLib']) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
@@ -8057,7 +8059,7 @@ Tupan</textarea>
   const radarRecolhidos = new Set();
   const chaveGrupo = (f) => radarAba + '|' + f;
   let radarCarregado = false;
-  const RD_CHIPS = [['comprar', '🛒 Comprar'], ['conferir', '⚠ Conferir'], ['chegando', '🚚 Chegando'], ['carteira', '· só carteira'], ['faturado', '· só faturado'], ['baixoGiro', '🐢 Baixo giro'], ['pedidoAntigo', '⏳ Pedido antigo'], ['pedidoFeito', '✔ Pedido feito'], ['todos', 'Todos']];
+  const RD_CHIPS = [['comprar', '🛒 Comprar'], ['emFalta', '⛔ Em falta'], ['conferir', '⚠ Conferir'], ['chegando', '🚚 Chegando'], ['carteira', '· só carteira'], ['faturado', '· só faturado'], ['baixoGiro', '🐢 Baixo giro'], ['pedidoAntigo', '⏳ Pedido antigo'], ['pedidoFeito', '✔ Pedido feito'], ['todos', 'Todos']];
   $('radarChips').innerHTML = RD_CHIPS.map(([a, rot]) => '<button type="button" class="chip-filtro" data-aba="' + a + '" aria-pressed="' + (a === radarAba ? 'true' : 'false') + '">' + rot + '</button>').join('');
   App.buscaComChips($('buscaRadar'));
   const setRadarMsg = (t) => { $('radarMsg').textContent = t; };
@@ -8089,6 +8091,7 @@ Tupan</textarea>
       $('rdMinimo').value = radarParametros.compraMinima;
       $('rdMinVendas').value = radarParametros.minVendasFeitas;
       $('rdPedidoVelho').value = radarParametros.pedidoVelhoDias;
+      $('rdCorrigir').checked = radarParametros.corrigirFalta !== false;
     }).catch(e => console.error('parâmetros do radar:', e));
   }
   function gravarParametrosRadar(campos){
@@ -8096,11 +8099,12 @@ Tupan</textarea>
       .then(() => { Object.assign(radarParametros, campos); })
       .catch(e => App.toastErro('Erro ao guardar os parâmetros', e));
   }
-  ['rdPeriodo', 'rdCobertura', 'rdBaixoGiro', 'rdMinimo', 'rdMinVendas', 'rdPedidoVelho'].forEach(id => $(id).addEventListener('change', () => {
+  ['rdPeriodo', 'rdCobertura', 'rdBaixoGiro', 'rdMinimo', 'rdMinVendas', 'rdPedidoVelho', 'rdCorrigir'].forEach(id => $(id).addEventListener('change', () => {
     gravarParametrosRadar({
       periodoDias: Math.max(1, Number($('rdPeriodo').value) || 60), coberturaDias: Math.max(1, Number($('rdCobertura').value) || 30),
       baixoGiroMax: Math.max(0, Number($('rdBaixoGiro').value) || 0), compraMinima: Math.max(0, Number($('rdMinimo').value) || 0),
-      minVendasFeitas: Math.max(0, Number($('rdMinVendas').value) || 0), pedidoVelhoDias: Math.max(1, Number($('rdPedidoVelho').value) || 60)
+      minVendasFeitas: Math.max(0, Number($('rdMinVendas').value) || 0), pedidoVelhoDias: Math.max(1, Number($('rdPedidoVelho').value) || 60),
+      corrigirFalta: $('rdCorrigir').checked
     }).then(calcularERenderRadar);
   }));
 
@@ -8279,6 +8283,7 @@ Tupan</textarea>
     const c = R.contar(radarLinhas);
     $('radarResumo').innerHTML = [
       ['comprar', 'Comprar', c.comprar + (c.valorComprar ? ' · ' + brl(c.valorComprar) : ''), c.comprar ? 'alerta' : ''],
+      ['emFalta', 'Em falta (zerado com venda)', c.emFalta + (c.emFalta ? ' · ' + c.faltaSemPedido + ' sem pedido' : ''), c.faltaSemPedido ? 'alerta' : ''],
       ['conferir', 'Conferir (venda concentrada)', c.conferir, ''],
       ['chegando', 'Chegando', c.chegando + ' · carteira ' + c.carteira + ' · faturado ' + c.faturado, 'azul'],
       ['baixoGiro', 'Baixo giro', c.baixoGiro + (c.valorParado ? ' · ' + brl(c.valorParado) + ' parado' : ''), ''],
@@ -8294,11 +8299,12 @@ Tupan</textarea>
       return;
     }
     $('radarListaMsg').textContent = lista.length + ' produto(s)';
+    const periodoDias = R.periodoDoRadar(radarDoc, radarParametros).dias;
     const grupos = R.porFornecedor(lista);
     const todosRecolhidos = grupos.length > 0 && grupos.every(g => radarRecolhidos.has(chaveGrupo(g.fornecedor)));
     $('radarRecolherTodos').textContent = todosRecolhidos ? '▾ Expandir todos' : '▸ Recolher todos';
     $('radarLista').innerHTML = '<div class="tabela-rolavel"><table class="quote-table rd-tab"><thead><tr>' +
-      '<th>Produto</th><th class="num">Vendas (' + R.periodoDoRadar(radarDoc, radarParametros).dias + ' d)</th><th class="num">Estoque</th><th class="num">Cobertura</th><th>Chegando / histórico</th><th class="num">Sugestão</th><th>Ações</th>' +
+      '<th>Produto</th><th class="num">Vendas (' + periodoDias + ' d)</th><th class="num">Estoque</th><th class="num">Cobertura</th><th>Chegando / histórico</th><th class="num">Sugestão</th><th>Ações</th>' +
       '</tr></thead><tbody>' + blocosRadar(lista).map(bloco => (bloco.cabecalho || '') + bloco.linhas.map(l => {
         const delta = l.estoqueAnterior != null ? l.estoque - l.estoqueAnterior : null;
         return '<tr>' +
@@ -8306,8 +8312,10 @@ Tupan</textarea>
             (l.eanRepetido ? ' · <span style="color:var(--loss);">barras repetido no cadastro</span>' : '') +
             (l.custo != null ? ' · custo ' + brl(l.custo) + (l.custoDe ? ' (' + l.custoDe + ')' : '') + (l.venda != null ? ' · venda ' + brl(l.venda) : '') : '') + '</div></td>' +
           '<td class="num">' + fmtQ(l.vendas) + '<div class="mono">' + fmtQ(Math.round(l.mediaDia * 100) / 100) + '/dia' + (l.transacoes != null ? ' · ' + fmtQ(l.transacoes) + ' venda(s)' : '') + '</div>' +
+            (l.diasZerado > 0 ? '<div class="mono"' + (l.corrigida ? ' title="Média corrigida pela falta de estoque; dividindo pelo período todo seria ' + fmtQ(Math.round(l.mediaBruta * 100) / 100) + '/dia"' : '') + '>' + fmtQ(l.diasZerado) + ' d sem estoque' + (l.corrigida ? ' · média corrigida' : '') + '</div>' : '') +
             (l.concentrada ? '<div class="mono" style="color:var(--loss);">venda concentrada</div>' : '') + '</td>' +
-          '<td class="num"><b>' + fmtQ(l.estoque) + '</b>' + (delta != null && delta !== 0 ? '<div class="mono">' + (delta > 0 ? '+' : '') + fmtQ(delta) + ' desde ' + App.fmtData(radarDoc.anteriorEm) + '</div>' : '') + '</td>' +
+          '<td class="num"><b>' + fmtQ(l.estoque) + '</b>' + (delta != null && delta !== 0 ? '<div class="mono">' + (delta > 0 ? '+' : '') + fmtQ(delta) + ' desde ' + App.fmtData(radarDoc.anteriorEm) + '</div>' : '') +
+            (l.zeradoHa > 0 ? '<div class="mono" style="color:var(--loss);">zerado há ' + fmtQ(l.zeradoHa) + (l.zeradoHa >= periodoDias ? '+' : '') + ' d</div>' : '') + '</td>' +
           '<td class="num">' + (l.coberturaDias == null ? '<span class="mono">sem venda</span>' : l.coberturaDias + ' d') + '</td>' +
           '<td>' + htmlChegando(l) + '</td>' +
           '<td class="num">' + (l.sugestao > 0 ? '<b>' + fmtQ(l.sugestao) + '</b>' + (l.valorSugestao != null ? '<div class="mono">' + brl(l.valorSugestao) + '</div>' : '') : '—') + '</td>' +

@@ -556,7 +556,7 @@ Não precisa instalar nada. São trinta e duas etapas, em vinte e duas frentes:
     última importação), e o modo
     "Editar mapa" (arrastar, puxador de tamanho, setas e giro; o editado
     fica em `config/exposicaoMapa` por cima do desenho original).
-15c. **Radar de estoque e compras** — 96 verificações em
+15c. **Radar de estoque e compras** — 110 verificações em
     `radar-nucleo.js` (aba Radar da Calculadora): leitura do relatório de
     vendas do sistema, resumo compacto com o estoque anterior, carteira
     (itens "pedido" das cotações, com a data do pedido), faturado e
@@ -573,7 +573,10 @@ Não precisa instalar nada. São trinta e duas etapas, em vinte e duas frentes:
     parcial, preço acima), "Criar cotação" pelo Radar, aba "Pedido antigo"
     (pedido sem nota há mais que o prazo, do mais velho ao mais novo, com
     botão que abre a cotação no Histórico); todas as abas agrupadas por
-    fornecedor; pedido com nota faturada depois dele sai da carteira.
+    fornecedor; pedido com nota faturada depois dele sai da carteira;
+    dias zerado (relatório Compras_Radar): a média corrigida pela falta
+    de estoque (divide pelos dias com estoque, no mínimo 30; venda
+    concentrada e encomenda ficam fora) e a aba "Em falta".
 16. **Lançamentos contábeis** — 95 verificações em
     `lancamentos-nucleo.js`: as **partidas dobradas** montadas pelo app
     (saída = D categoria / C banco; entrada = D banco / C categoria;
