@@ -1308,12 +1308,19 @@
      a parte dela no campo "fretes" do documento da colecao "notas":
 
        fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
-                 emissao, valor, valorCte, notas } }
+                 emissao, valor, valorCte, notas,
+                 icmsAliq, icmsValor, icmsCte, icmsCst, icmsSimples } }
 
      "valor" ja' e' a parte DESTA nota (CT-e com varias notas e'
      rateado pelo valor de cada uma, la' no script); "valorCte" e' o
      CT-e inteiro e "notas" quantas dividiram. CT-e cancelado e'
      RETIRADO do mapa pelo script — aqui nao ha' o que filtrar.
+
+     ICMS do CT-e: icmsAliq e' a aliquota (%), icmsValor a parte desta
+     nota (rateada como o frete), icmsCte o ICMS do CT-e inteiro,
+     icmsCst o CST e icmsSimples = transportadora do Simples Nacional
+     (sem ICMS destacado). Frete gravado antes de 29/12/2026 10h40 pode
+     nao ter esses campos: icmsAliq ausente = "nao sei", nao "0%".
 
      As telas so' somam e mostram. Nota sem o campo (ou com o mapa
      vazio) devolve null: "sem CT-e conhecido", que NAO e' "frete zero"
@@ -1324,6 +1331,7 @@
     if (!mapa || typeof mapa !== 'object') return null;
     var ctes = [];
     var totalCent = 0;
+    var icmsCent = 0;
     Object.keys(mapa).forEach(function (k) {
       var f = mapa[k];
       if (!f || typeof f !== 'object') return;
@@ -1337,8 +1345,14 @@
         emissao: String(f.emissao || ''),
         valor: cent / 100,
         valorCte: toNum(f.valorCte),
-        notas: Math.max(1, Math.round(toNum(f.notas)) || 1)
+        notas: Math.max(1, Math.round(toNum(f.notas)) || 1),
+        // null = o script ainda nao gravou o ICMS deste CT-e
+        icmsAliq: (f.icmsAliq == null || !isFinite(Number(f.icmsAliq))) ? null : Number(f.icmsAliq),
+        icmsValor: emCentavos(f.icmsValor) / 100,
+        icmsCst: String(f.icmsCst || ''),
+        icmsSimples: f.icmsSimples === true
       });
+      icmsCent += emCentavos(f.icmsValor);
     });
     if (!ctes.length) return null;
     ctes.sort(function (a, b) {
@@ -1350,8 +1364,21 @@
       // percentual do frete sobre o valor da nota; null quando a nota nao tem valor
       pct: base > 0 ? (totalCent / 100) / base * 100 : null,
       base: base > 0 ? base : null,
+      // ICMS destacado nos CT-e, na parte desta nota (0 quando nao ha')
+      icms: icmsCent / 100,
       ctes: ctes
     };
+  }
+
+  // O ICMS de UM CT-e, em texto: "ICMS 12% · R$ 1.242,23", "Simples
+  // Nacional, sem ICMS destacado", "ICMS 0% (CST 90)". Vazio quando o
+  // script ainda nao gravou o ICMS desse CT-e.
+  function textoIcmsFrete(c) {
+    if (!c) return '';
+    if (c.icmsSimples) return 'Simples Nacional, sem ICMS destacado';
+    if (c.icmsAliq == null) return '';
+    if (c.icmsAliq > 0) return 'ICMS ' + num(c.icmsAliq) + '%' + (c.icmsValor > 0 ? ' · ' + brl(c.icmsValor) : '');
+    return 'ICMS 0%' + (c.icmsCst ? ' (CST ' + c.icmsCst + ')' : '');
   }
 
   // "47.988.390 JOSE ANSELMO NETO PEREIRA" -> "JOSE ANSELMO". O nome de
@@ -1376,7 +1403,9 @@
     });
     var quem = nomes.length === 1 ? nomes[0] : (nomes.length > 1 ? nomes.length + ' transportadoras' : '');
     var dica = f.ctes.map(function (c) {
-      return 'CT-e ' + (c.numero || '-') + ' · ' + (c.transportadora || 'transportadora não informada') + ' · ' + brl(c.valor);
+      var icms = textoIcmsFrete(c);
+      return 'CT-e ' + (c.numero || '-') + ' · ' + (c.transportadora || 'transportadora não informada') + ' · ' + brl(c.valor) +
+        (icms ? ' · ' + icms : '');
     }).join(' | ');
     return '<span class="' + escapeHtml(o.classe || 'badge') + ' selo-frete" title="' + escapeHtml('Frete: ' + dica) + '">🚚 ' +
       (quem ? escapeHtml(quem) + ' · ' : '') + brl(f.total) +
@@ -1397,6 +1426,8 @@
         (c.emissao ? ' · ' + fmtData(c.emissao) : '') +
         (f.ctes.length > 1 ? ' · ' + brl(c.valor) : '') +
         (c.notas > 1 ? ' · parte desta nota no CT-e de ' + brl(c.valorCte) + ', rateado entre ' + c.notas + ' notas' : '');
+      var icms = textoIcmsFrete(c);
+      if (icms) html += ' · ' + escapeHtml(icms);
     });
     return html + '</div>';
   }

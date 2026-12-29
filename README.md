@@ -307,12 +307,19 @@ do documento da coleção `notas`:
 
 ```
 fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
-                              emissao, valor, valorCte, notas } }
+                              emissao, valor, valorCte, notas,
+                              icmsAliq, icmsValor, icmsCte, icmsCst,
+                              icmsSimples } }
 ```
 
 - `valor` já é a parte **desta** nota. CT-e com várias notas é rateado
   pelo valor de cada uma, no script; `valorCte` é o CT-e inteiro e
   `notas` quantas dividiram.
+- ICMS do CT-e: `icmsAliq` é a alíquota (%), `icmsValor` a parte desta
+  nota (rateada como o frete), `icmsCte` o ICMS do CT-e inteiro,
+  `icmsCst` o CST e `icmsSimples` marca transportadora do Simples
+  Nacional (sem ICMS destacado). `icmsAliq` ausente é "o script ainda
+  não gravou", **não** "0%".
 - CT-e cancelado é **retirado** do mapa pelo script.
 - Só o script escreve esse campo: ele não está na lista de campos que
   as regras deixam as telas alterarem, e as gravações das telas (com

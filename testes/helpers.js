@@ -901,6 +901,31 @@ assincrono('gravarCarimbado: grava com carimbo e se ajusta as regras que estiver
   conferir('linhaFrete: com um CT-e so\', o valor nao se repete na linha da transportadora',
     /47\.988\.390 JOSE ANSELMO NETO PEREIRA · CT-e 40 · 29\/12\/2026<\/div>/.test(App.linhaFrete(umCte)), true);
 
+  // ICMS do CT-e: aliquota, Simples Nacional, 0% e "ainda nao gravado".
+  const comIcms = { valorTotal: 50582.02, fretes: {
+    cA: { numero: '40341', transportadora: 'RODRIGO', emissao: '2026-12-28', valor: 10351.92, valorCte: 10351.92, notas: 1,
+          icmsAliq: 12, icmsValor: 1242.23, icmsCte: 1242.23, icmsCst: '00', icmsSimples: false },
+    cB: { numero: '9289', transportadora: 'TF', emissao: '2026-12-29', valor: 100, valorCte: 100, notas: 1,
+          icmsAliq: 0, icmsValor: 0, icmsCte: 0, icmsCst: '90', icmsSimples: true },
+    cC: { numero: '40', transportadora: 'JOSE', emissao: '2026-12-30', valor: 50, valorCte: 50, notas: 1,
+          icmsAliq: 0, icmsValor: 0, icmsCte: 0, icmsCst: '90', icmsSimples: false } } };
+  const fi = App.freteDaNota(comIcms);
+  conferir('freteDaNota: aliquota, CST e Simples de cada CT-e; ICMS somado da nota',
+    [fi.icms, fi.ctes.map(c => [c.icmsAliq, c.icmsValor, c.icmsCst, c.icmsSimples])],
+    [1242.23, [[12, 1242.23, '00', false], [0, 0, '90', true], [0, 0, '90', false]]]);
+  const li = App.linhaFrete(comIcms);
+  conferir('linhaFrete: "ICMS 12% · valor", "Simples Nacional" e "ICMS 0% (CST 90)"',
+    [/CT-e 40341 · 28\/12\/2026 · R\$\s10\.351,92 · ICMS 12% · R\$\s1\.242,23<br>/.test(li),
+     /CT-e 9289 · 29\/12\/2026 · R\$\s100,00 · Simples Nacional, sem ICMS destacado<br>/.test(li),
+     /CT-e 40 · 30\/12\/2026 · R\$\s50,00 · ICMS 0% \(CST 90\)<\/div>/.test(li)], [true, true, true]);
+  conferir('seloFrete: o ICMS vai na dica (title), nao no texto do selo',
+    [/title="[^"]*ICMS 12%/.test(App.seloFrete(comIcms)), />[^<]*ICMS/.test(App.seloFrete(comIcms))], [true, false]);
+  // Frete gravado antes de o script ler o ICMS: nao afirma "0%".
+  conferir('freteDaNota: sem icmsAliq -> null, e a linha nao fala de ICMS',
+    [f1.ctes[0].icmsAliq, f1.icms, /ICMS|Simples/.test(App.linhaFrete(umCte))], [null, 0, false]);
+  conferir('linhaFrete: aliquota quebrada (7,5%) sai no formato brasileiro',
+    /ICMS 7,5% · R\$\s7,50/.test(App.linhaFrete({ valorTotal: 1000, fretes: { c1: { numero: '1', valor: 100, icmsAliq: 7.5, icmsValor: 7.5 } } })), true);
+
   // Nome de transportadora vem de XML de terceiro: tem de sair escapado.
   const xss = { valorTotal: 100, fretes: { c1: { numero: '<b>1', transportadora: '<img src=x onerror=alert(1)> "Y', emissao: '2026-12-01', valor: 5 } } };
   conferir('seloFrete e linhaFrete escapam transportadora e numero',
