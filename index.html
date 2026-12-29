@@ -4439,6 +4439,12 @@ Tupan</textarea>
     const docCmp = (suf === 'Cmp' && cotacaoComparandoId)
       ? historicoDocsCache.find(x => x.id === cotacaoComparandoId) : null;
     const chavesVinculadas = new Set((docCmp && docCmp.chavesNfe) || []);
+    // Transportadoras por rota (para o quadro de frete das notas
+    // abertas): montado no maximo UMA vez por desenho, e so' se houver
+    // nota aberta com frete para mostrar.
+    let rotasFrete = null;
+    const rotasDoFrete = () => rotasFrete ||
+      (rotasFrete = App.rotasDeFrete(Object.keys(notasInfoPorChave).map(k => notasInfoPorChave[k])));
     let html = '';
     visiveis.forEach(n=>{
       const aberta = !!notasAbertas[n.chave];
@@ -4505,7 +4511,7 @@ Tupan</textarea>
         // aqui com a coluna PIS+COFINS, que so' esta tela mostra. Ela
         // ja' cuida do ST total da nota e do link do XML.
         html += '<div style="border:1px solid var(--line); border-top:none; border-radius:0 0 5px 5px; padding:10px; background:var(--card);">' +
-          App.linhaFrete(info, { valorNota: n.valorTotal }) +
+          App.linhaFrete(info, { valorNota: n.valorTotal, itens: n.itens, rotas: rotasDoFrete() }) +
           App.tabelaItensNota(n, { comPisCofins: true, larguraMinima: '900px' }) + '</div>';
       }
       html += '</div>';

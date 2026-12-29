@@ -947,6 +947,65 @@ assincrono('gravarCarimbado: grava com carimbo e se ajusta as regras que estiver
   conferir('seloFrete: o R$/t vai na dica',
     /title="[^"]*R\$\s115,00\/t/.test(App.seloFrete(comPeso)), true);
 
+  // Rota, comparacao de transportadoras e frete por unidade do produto.
+  conferir('rotaDoFrete: caixa, acento e espaco em volta da barra nao separam a mesma rota',
+    [App.rotaDoFrete('Goianinha/RN', 'Igarassu/PE'), App.rotaDoFrete(' GOIANINHA / RN ', 'IGARASSU/PE'),
+     App.rotaDoFrete('São  José/SC', 'Igarassu/PE'), App.rotaDoFrete('', 'Igarassu/PE'), App.rotaDoFrete('X/RN', null)],
+    ['GOIANINHA/RN → IGARASSU/PE', 'GOIANINHA/RN → IGARASSU/PE', 'SAO JOSE/SC → IGARASSU/PE', '', '']);
+  const ent = (o) => Object.assign({ notas: 1, rateio: '' }, o);
+  const notasRota = [
+    { valorTotal: 19417.2, fretes: { cA: ent({ cte: 'A', numero: '40', transportadora: 'JOSE ANSELMO', cnpj: '47.988.390/0001-13',
+        emissao: '2026-12-29', valor: 1614.87, valorCte: 1614.87, pesoCteKg: 14289.55, pesoKg: 14289.55, origem: 'GOIANINHA/RN', destino: 'IGARASSU/PE' }) } },
+    // O MESMO CT-e B em duas notas: conta uma vez so'.
+    { valorTotal: 19417.2, fretes: { cB: ent({ cte: 'B', numero: '9289', transportadora: 'TF TRANSPORTES', cnpj: '30021446000163',
+        emissao: '2026-12-28', valor: 1643.27, valorCte: 5079.2, notas: 3, rateio: 'peso', pesoCteKg: 44167.7, pesoKg: 14289.55, origem: 'Goianinha/RN', destino: 'Igarassu/PE' }) } },
+    { valorTotal: 21182.4, fretes: { cB: ent({ cte: 'B', numero: '9289', transportadora: 'TF TRANSPORTES', cnpj: '30021446000163',
+        emissao: '2026-12-28', valor: 1717.97, valorCte: 5079.2, notas: 3, rateio: 'peso', pesoCteKg: 44167.7, pesoKg: 14939.075, origem: 'Goianinha/RN', destino: 'Igarassu/PE' }) } },
+    { valorTotal: 5000, fretes: { cC: ent({ cte: 'C', numero: '9200', transportadora: 'TF TRANSP. (nome antigo)', cnpj: '30021446000163',
+        emissao: '2026-12-10', valor: 1200, valorCte: 1200, pesoCteKg: 10000, pesoKg: 10000, origem: 'GOIANINHA / RN', destino: 'IGARASSU/PE' }) } },
+    // Sem peso nao ha' R$/t; sem rota nao agrupa: os dois ficam de fora.
+    { valorTotal: 100, fretes: { cD: ent({ cte: 'D', transportadora: 'SEM PESO', cnpj: '9', valor: 10, valorCte: 10, origem: 'GOIANINHA/RN', destino: 'IGARASSU/PE' }),
+                                 cE: ent({ cte: 'E', transportadora: 'SEM ROTA', cnpj: '8', valor: 10, valorCte: 10, pesoCteKg: 1000 }) } },
+    null, { valorTotal: 1 }, { fretes: 'x' }
+  ];
+  const rotas = App.rotasDeFrete(notasRota);
+  const r1 = rotas['GOIANINHA/RN → IGARASSU/PE'];
+  conferir('rotasDeFrete: uma rota, duas transportadoras, da mais barata para a mais cara',
+    [Object.keys(rotas), r1.map(t => [t.nome, t.ctes])], [['GOIANINHA/RN → IGARASSU/PE'], [['JOSE ANSELMO', 1], ['TF TRANSPORTES', 2]]]);
+  conferir('rotasDeFrete: media PONDERADA pelo peso ((5079,20 + 1200) / 54,1677 t), menor, maior e ultimo',
+    [r1[1].porTon, r1[1].min, r1[1].max, r1[1].ultimoPorTon].map(v => Math.round(v * 100) / 100).concat([r1[1].ultimaEmissao]),
+    [115.92, 115, 120, 115, '2026-12-28']);
+  conferir('rotasDeFrete: lista vazia, null e notas sem frete -> {}',
+    [App.rotasDeFrete([]), App.rotasDeFrete(null), App.rotasDeFrete([{ valorTotal: 1 }])], [{}, {}, {}]);
+
+  const itensM2 = [{ codigo: 'X', un: 'M2', qtd: 379.2 }, { codigo: 'X', un: 'm2 ', qtd: 663.6 }];
+  const pu = App.fretePorUnidade(notasRota[0], itensM2);
+  conferir('fretePorUnidade: 14.289,55 kg e R$ 1.614,87 em 1.042,8 m² -> 13,70 kg/m² e R$ 1,55/m²',
+    [pu.un, Math.round(pu.qtd * 10) / 10, Math.round(pu.kgPorUn * 100) / 100, Math.round(pu.fretePorUn * 100) / 100, pu.produtos],
+    ['M2', 1042.8, 13.7, 1.55, 1]);
+  conferir('fretePorUnidade: unidades misturadas, sem itens, sem quantidade ou sem frete -> null',
+    [App.fretePorUnidade(notasRota[0], [{ un: 'M2', qtd: 1 }, { un: 'CX', qtd: 1 }]), App.fretePorUnidade(notasRota[0], []),
+     App.fretePorUnidade(notasRota[0], null), App.fretePorUnidade(notasRota[0], [{ un: 'M2', qtd: 0 }]),
+     App.fretePorUnidade({ valorTotal: 1 }, itensM2)], [null, null, null, null, null]);
+  conferir('fretePorUnidade: nota sem peso ainda da\' o frete por unidade (kg fica null)',
+    [App.fretePorUnidade(umCte, [{ un: 'UN', qtd: 10 }]).kgPorUn, Math.round(App.fretePorUnidade(umCte, [{ un: 'UN', qtd: 10 }]).fretePorUn * 1000) / 1000],
+    [null, 161.487]);
+
+  const lr = App.linhaFrete(notasRota[0], { itens: itensM2, rotas: rotas });
+  conferir('linhaFrete: rota na linha do CT-e, linha "Por M2" e a lista de transportadoras que abre e fecha',
+    [/CT-e 40 · 29\/12\/2026 · GOIANINHA\/RN → IGARASSU\/PE · <strong>R\$\s113,01\/t/.test(lr),
+     /Por M2: <strong>13,70 kg<\/strong> · <strong>R\$\s1,55<\/strong> de frete/.test(lr),
+     /<details class="frete-rotas"[^>]*><summary[^>]*>Transportadoras na rota GOIANINHA\/RN → IGARASSU\/PE \(2\)<\/summary>/.test(lr),
+     /<td>JOSE ANSELMO ◀ desta nota<\/td><td>R\$\s113,01<\/td>/.test(lr), /<td>TF TRANSPORTES<\/td><td>R\$\s115,92<\/td><td>R\$\s115,00 – R\$\s120,00<\/td><td>2<\/td>/.test(lr)],
+    [true, true, true, true, true]);
+  conferir('linhaFrete: dois produtos na nota -> "na média da nota"; sem itens/rotas nao desenha os extras',
+    [/Por M2, na média da nota: /.test(App.linhaFrete(notasRota[0], { itens: [{ codigo: 'A', un: 'M2', qtd: 1 }, { codigo: 'B', un: 'M2', qtd: 1 }] })),
+     /Por |<details/.test(App.linhaFrete(notasRota[0]))], [true, false]);
+  const rotaXss = App.linhaFrete({ valorTotal: 10, fretes: { c1: { cte: '1', cnpj: '1', transportadora: '<i>T', valor: 5, valorCte: 5, pesoCteKg: 1000, origem: '<b>A/RN', destino: "D'AVILA/BA" } } },
+    { rotas: App.rotasDeFrete([{ fretes: { c1: { cte: '1', cnpj: '1', transportadora: '<i>T', valor: 5, valorCte: 5, pesoCteKg: 1000, origem: '<b>A/RN', destino: "D'AVILA/BA" } } }]) });
+  conferir('linhaFrete: rota e transportadora da lista saem escapadas',
+    [/<b>|<i>/.test(rotaXss), /&lt;B&gt;A\/RN → D&#39;AVILA\/BA/.test(rotaXss)], [false, true]);
+
   // Nome de transportadora vem de XML de terceiro: tem de sair escapado.
   const xss = { valorTotal: 100, fretes: { c1: { numero: '<b>1', transportadora: '<img src=x onerror=alert(1)> "Y', emissao: '2026-12-01', valor: 5 } } };
   conferir('seloFrete e linhaFrete escapam transportadora e numero',

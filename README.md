@@ -309,7 +309,8 @@ do documento da coleção `notas`:
 fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
                               emissao, valor, valorCte, notas,
                               icmsAliq, icmsValor, icmsCte, icmsCst,
-                              icmsSimples, pesoCteKg, pesoKg, rateio } }
+                              icmsSimples, pesoCteKg, pesoKg, rateio,
+                              origem, destino } }
 ```
 
 - `valor` já é a parte **desta** nota. CT-e com várias notas é rateado
@@ -326,6 +327,14 @@ fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
   `icmsCst` o CST e `icmsSimples` marca transportadora do Simples
   Nacional (sem ICMS destacado). `icmsAliq` ausente é "o script ainda
   não gravou", **não** "0%".
+- `origem` e `destino` são a cidade/UF do início e do fim da prestação.
+  `rotasDeFrete` junta os CT-e das notas em memória por rota e por
+  transportadora (cada CT-e uma vez; média do R$/t ponderada pelo peso)
+  e o quadro da nota lista quem faz a mesma rota e a que preço.
+- Por unidade do produto (`fretePorUnidade`): quando todos os itens da
+  nota têm a mesma unidade, o quadro mostra kg e frete por unidade
+  (ex.: 13,70 kg/m² e R$ 1,55 de frete por m²). É a **média da nota**:
+  o XML não traz peso por item, e o Shop9 não tem peso no cadastro.
 - CT-e cancelado é **retirado** do mapa pelo script.
 - Só o script escreve esse campo: ele não está na lista de campos que
   as regras deixam as telas alterarem, e as gravações das telas (com
@@ -336,7 +345,8 @@ fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
 As telas só somam e mostram, sempre pelas três funções de
 `app-shared.js` (seção 9c2): `freteDaNota` (total e percentual sobre o
 valor da nota), `seloFrete` (o selo `🚚 transportadora · valor · %` na
-linha da nota) e `linhaFrete` (o quadro acima dos itens). Hoje aparecem
+linha da nota) e `linhaFrete` (o quadro acima dos itens, com R$/t,
+rota, ICMS, frete por unidade e as transportadoras da rota). Hoje aparecem
 na aba **A importar** do Controle de Notas e na **NF-e Emitidas** da
 Calculadora.
 

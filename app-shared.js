@@ -1310,7 +1310,7 @@
        fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
                  emissao, valor, valorCte, notas,
                  icmsAliq, icmsValor, icmsCte, icmsCst, icmsSimples,
-                 pesoCteKg, pesoKg, rateio } }
+                 pesoCteKg, pesoKg, rateio, origem, destino } }
 
      "valor" ja' e' a parte DESTA nota (CT-e com varias notas e'
      rateado la' no script: pelo PESO BRUTO de cada nota quando todas
@@ -1329,10 +1329,24 @@
      sai o R$/t, que e' como o frete e' contratado); pesoKg e' o peso
      desta nota. Zero ou ausente = nao informado.
 
+     Rota: origem e destino sao "Cidade/UF" do inicio e do fim da
+     prestacao, como a transportadora escreveu (caixa e acento variam
+     de uma para outra — rotaDoFrete uniformiza). rotasDeFrete junta os
+     CT-e das notas em memoria por rota e por transportadora, para
+     comparar o R$/t de quem faz o mesmo trecho.
+
      As telas so' somam e mostram. Nota sem o campo (ou com o mapa
      vazio) devolve null: "sem CT-e conhecido", que NAO e' "frete zero"
      — frete por conta do fornecedor (CIF) nao gera CT-e contra nos.
      ============================================================ */
+  // "Goianinha/RN" + "IGARASSU/PE" -> "GOIANINHA/RN → IGARASSU/PE".
+  // Vazio quando falta uma das pontas: rota pela metade nao agrupa.
+  function rotaDoFrete(origem, destino) {
+    var limpa = function (t) { return normalizarTexto(t).toUpperCase().replace(/\s+/g, ' ').replace(/\s*\/\s*/g, '/').trim(); };
+    var o = limpa(origem), d = limpa(destino);
+    return (o && d) ? o + ' → ' + d : '';
+  }
+
   function freteDaNota(nota, valorNota) {
     var mapa = nota && nota.fretes;
     if (!mapa || typeof mapa !== 'object') return null;
@@ -1349,6 +1363,8 @@
         cte: String(f.cte || k.replace(/^c/, '')),
         numero: String(f.numero == null ? '' : f.numero),
         transportadora: String(f.transportadora || ''),
+        cnpj: String(f.cnpj || '').replace(/\D/g, ''),
+        rota: rotaDoFrete(f.origem, f.destino),
         emissao: String(f.emissao || ''),
         valor: cent / 100,
         valorCte: toNum(f.valorCte),
@@ -1379,6 +1395,89 @@
       // ICMS destacado nos CT-e, na parte desta nota (0 quando nao ha')
       icms: icmsCent / 100,
       ctes: ctes
+    };
+  }
+
+  // Transportadoras por rota, a partir dos CT-e gravados nas notas.
+  // Cada CT-e conta UMA vez (ele aparece em todas as notas que levou).
+  // So' entra CT-e com rota, peso e valor: sem peso nao ha' R$/t.
+  // Devolve { rota: [ { nome, cnpj, ctes, porTon, min, max, ultimaEmissao,
+  //                     ultimoPorTon } ] }, do menor R$/t para o maior.
+  // porTon e' a media PONDERADA pelo peso (soma dos fretes / soma dos
+  // pesos): uma carga pequena e cara nao distorce o preco da rota.
+  function rotasDeFrete(notas) {
+    var vistos = Object.create(null);
+    var mapa = Object.create(null);
+    (notas || []).forEach(function (n) {
+      var fretes = n && n.fretes;
+      if (!fretes || typeof fretes !== 'object') return;
+      Object.keys(fretes).forEach(function (k) {
+        var f = fretes[k];
+        if (!f || typeof f !== 'object') return;
+        var id = String(f.cte || k);
+        if (vistos[id]) return;
+        var rota = rotaDoFrete(f.origem, f.destino);
+        var peso = toNum(f.pesoCteKg), valor = toNum(f.valorCte);
+        if (!rota || !(peso > 0) || !(valor > 0)) return;
+        vistos[id] = true;
+        var cnpj = String(f.cnpj || '').replace(/\D/g, '');
+        var quem = cnpj || normalizarTexto(f.transportadora);
+        var daRota = mapa[rota] || (mapa[rota] = Object.create(null));
+        var t = daRota[quem] || (daRota[quem] = {
+          nome: '', cnpj: cnpj, ctes: 0, valor: 0, pesoKg: 0, min: null, max: null, ultimaEmissao: '', ultimoPorTon: null
+        });
+        var porTon = valor / peso * 1000;
+        var emissao = String(f.emissao || '');
+        t.ctes++;
+        t.valor += valor;
+        t.pesoKg += peso;
+        if (t.min == null || porTon < t.min) t.min = porTon;
+        if (t.max == null || porTon > t.max) t.max = porTon;
+        if (!t.nome || emissao >= t.ultimaEmissao) {
+          t.nome = String(f.transportadora || '') || t.nome;
+          t.ultimaEmissao = emissao;
+          t.ultimoPorTon = porTon;
+        }
+      });
+    });
+    var saida = {};
+    Object.keys(mapa).forEach(function (rota) {
+      saida[rota] = Object.keys(mapa[rota]).map(function (q) {
+        var t = mapa[rota][q];
+        return {
+          nome: t.nome, cnpj: t.cnpj, ctes: t.ctes, porTon: t.valor / t.pesoKg * 1000,
+          min: t.min, max: t.max, ultimaEmissao: t.ultimaEmissao, ultimoPorTon: t.ultimoPorTon
+        };
+      }).sort(function (a, b) { return a.porTon - b.porTon || a.nome.localeCompare(b.nome); });
+    });
+    return saida;
+  }
+
+  // Peso e frete POR UNIDADE do produto (kg/m² e R$ de frete por m²).
+  // So' quando todos os itens da nota tem a MESMA unidade — somar m²
+  // com caixa nao e' conta. E' a media da nota: com dois formatos de
+  // piso na mesma nota, o mais pesado paga um pouco menos do que
+  // deveria e o mais leve um pouco mais (o XML nao traz peso por item).
+  // Devolve { un, qtd, kgPorUn (null sem peso), fretePorUn, produtos } ou null.
+  function fretePorUnidade(nota, itens, valorNota) {
+    var f = freteDaNota(nota, valorNota);
+    if (!f || !itens || !itens.length) return null;
+    var un = null, qtd = 0, produtos = Object.create(null), misturado = false;
+    itens.forEach(function (it) {
+      var u = String((it && it.un) || '').trim().toUpperCase();
+      if (un === null) un = u; else if (u !== un) misturado = true;
+      qtd += toNum(it && it.qtd);
+      produtos[String((it && it.codigo) || (it && it.descricao) || '')] = true;
+    });
+    if (misturado || !un || !(qtd > 0)) return null;
+    var pesoKg = 0;
+    f.ctes.forEach(function (c) { if (c.pesoKg > pesoKg) pesoKg = c.pesoKg; });
+    if (!(pesoKg > 0)) pesoKg = Math.max(0, toNum(nota.pesoBruto));
+    return {
+      un: un, qtd: qtd,
+      kgPorUn: pesoKg > 0 ? pesoKg / qtd : null,
+      fretePorUn: f.total / qtd,
+      produtos: Object.keys(produtos).length
     };
   }
 
@@ -1417,6 +1516,7 @@
     var dica = f.ctes.map(function (c) {
       var icms = textoIcmsFrete(c);
       return 'CT-e ' + (c.numero || '-') + ' · ' + (c.transportadora || 'transportadora não informada') + ' · ' + brl(c.valor) +
+        (c.rota ? ' · ' + c.rota : '') +
         (c.porTon != null ? ' · ' + brl(c.porTon) + '/t' : '') +
         (icms ? ' · ' + icms : '');
     }).join(' | ');
@@ -1426,6 +1526,9 @@
   }
 
   // Quadro do frete para a area aberta da nota (acima dos itens).
+  // opcoes: { valorNota, itens (itens da nota: liga a linha "por
+  //           unidade"), rotas (saida de rotasDeFrete: liga a lista de
+  //           transportadoras de cada rota, que abre e fecha) }
   function linhaFrete(nota, opcoes) {
     var o = opcoes || {};
     var f = freteDaNota(nota, o.valorNota);
@@ -1437,6 +1540,7 @@
       html += '<br>🚚 ' + escapeHtml(c.transportadora || 'Transportadora não informada') +
         ' · CT-e ' + escapeHtml(c.numero || '-') +
         (c.emissao ? ' · ' + fmtData(c.emissao) : '') +
+        (c.rota ? ' · ' + escapeHtml(c.rota) : '') +
         (f.ctes.length > 1 ? ' · ' + brl(c.valor) : '') +
         (c.notas > 1 ? ' · parte desta nota no CT-e de ' + brl(c.valorCte) + ', rateado ' +
           (c.rateio === 'peso' ? 'por peso ' : (c.rateio === 'valor' ? 'pelo valor ' : '')) + 'entre ' + c.notas + ' notas' : '') +
@@ -1444,6 +1548,39 @@
           (c.notas > 1 && c.pesoKg > 0 ? ', ' + num(c.pesoKg, 0) + ' kg desta nota' : '') + ')' : '');
       var icms = textoIcmsFrete(c);
       if (icms) html += ' · ' + escapeHtml(icms);
+    });
+
+    var porUn = fretePorUnidade(nota, o.itens, o.valorNota);
+    if (porUn) {
+      html += '<br>Por ' + escapeHtml(porUn.un) + (porUn.produtos > 1 ? ', na média da nota' : '') + ': ' +
+        (porUn.kgPorUn != null ? '<strong>' + num(porUn.kgPorUn, 2) + ' kg</strong> · ' : '') +
+        '<strong>' + brl(porUn.fretePorUn) + '</strong> de frete' +
+        ' <span style="color:var(--ink-soft);">(' + num(porUn.qtd, 2) + ' ' + escapeHtml(porUn.un) + ')</span>';
+    }
+
+    // Quem mais faz cada rota desta nota, e a que preco por tonelada.
+    var rotasVistas = {};
+    f.ctes.forEach(function (c) {
+      var lista = c.rota && o.rotas && o.rotas[c.rota];
+      if (!lista || !lista.length || rotasVistas[c.rota]) return;
+      rotasVistas[c.rota] = true;
+      var daNota = {};
+      f.ctes.forEach(function (x) { if (x.rota === c.rota) daNota[x.cnpj || normalizarTexto(x.transportadora)] = true; });
+      html += '<details class="frete-rotas" style="margin-top:6px;"><summary style="cursor:pointer;">' +
+        'Transportadoras na rota ' + escapeHtml(c.rota) + ' (' + lista.length + ')</summary>' +
+        '<div class="tabela-rolavel"><table class="quote-table" style="margin-top:6px; min-width:560px;"><thead><tr>' +
+        '<th scope="col">Transportadora</th><th scope="col">R$/t médio</th><th scope="col">Menor – maior</th>' +
+        '<th scope="col">CT-e</th><th scope="col">Último</th></tr></thead><tbody>';
+      lista.forEach(function (t) {
+        var desta = !!daNota[t.cnpj || normalizarTexto(t.nome)];
+        html += '<tr' + (desta ? ' style="font-weight:700;"' : '') + '>' +
+          '<td>' + escapeHtml(t.nome || '-') + (desta ? ' ◀ desta nota' : '') + '</td>' +
+          '<td>' + brl(t.porTon) + '</td>' +
+          '<td>' + (t.ctes > 1 ? brl(t.min) + ' – ' + brl(t.max) : '—') + '</td>' +
+          '<td>' + t.ctes + '</td>' +
+          '<td>' + (t.ultimaEmissao ? fmtData(t.ultimaEmissao) + ' · ' : '') + brl(t.ultimoPorTon) + '/t</td></tr>';
+      });
+      html += '</tbody></table></div></details>';
     });
     return html + '</div>';
   }
@@ -2609,6 +2746,9 @@
     casaFornecedor: casaFornecedor,
     notaAImportar: notaAImportar,
     freteDaNota: freteDaNota,
+    rotaDoFrete: rotaDoFrete,
+    rotasDeFrete: rotasDeFrete,
+    fretePorUnidade: fretePorUnidade,
     seloFrete: seloFrete,
     linhaFrete: linhaFrete,
 

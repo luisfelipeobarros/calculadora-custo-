@@ -3199,6 +3199,16 @@
       inner + '</td></tr>';
   }
 
+  // Transportadoras por rota, para o quadro de frete das notas abertas.
+  // Varre todas as notas em memoria, entao o resultado vale por alguns
+  // segundos em vez de ser refeito a cada nota aberta do mesmo desenho.
+  var rotasFreteCache = null;
+  function rotasDoFrete(){
+    if(rotasFreteCache && Date.now() - rotasFreteCache.em < 5000) return rotasFreteCache.rotas;
+    rotasFreteCache = { em: Date.now(), rotas: App.rotasDeFrete(Object.keys(notasPorChave).map(function(k){ return notasPorChave[k]; })) };
+    return rotasFreteCache.rotas;
+  }
+
   function htmlItens(chave, colunas, fimDaNota){
     var d = itensCache[chave];
     var inner;
@@ -3213,7 +3223,10 @@
     }
     // O frete (CT-e) vem do documento da nota, nao dos itens: aparece
     // mesmo quando os itens nao estao disponiveis.
-    inner = App.linhaFrete(notasPorChave[chave]) + inner;
+    inner = App.linhaFrete(notasPorChave[chave], {
+      itens: (d && !d.carregando && !d.erro) ? d.itens : null,
+      rotas: App.freteDaNota(notasPorChave[chave]) ? rotasDoFrete() : null
+    }) + inner;
     return '<tr' + (fimDaNota ? ' class="fim-expandido"' : '') +
       '><td colspan="' + colunas + '" style="background:var(--stripe2); padding:10px;">' + inner + '</td></tr>';
   }
