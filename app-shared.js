@@ -1301,6 +1301,107 @@
   }
 
   /* ============================================================
+     9c2. Frete (CT-e) de uma nota — 29/12/2026
+
+     O Apps Script le no Espiao os CT-e em que a empresa e' a
+     TOMADORA (quem paga o frete) e grava, em cada NF-e transportada,
+     a parte dela no campo "fretes" do documento da colecao "notas":
+
+       fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
+                 emissao, valor, valorCte, notas } }
+
+     "valor" ja' e' a parte DESTA nota (CT-e com varias notas e'
+     rateado pelo valor de cada uma, la' no script); "valorCte" e' o
+     CT-e inteiro e "notas" quantas dividiram. CT-e cancelado e'
+     RETIRADO do mapa pelo script — aqui nao ha' o que filtrar.
+
+     As telas so' somam e mostram. Nota sem o campo (ou com o mapa
+     vazio) devolve null: "sem CT-e conhecido", que NAO e' "frete zero"
+     — frete por conta do fornecedor (CIF) nao gera CT-e contra nos.
+     ============================================================ */
+  function freteDaNota(nota, valorNota) {
+    var mapa = nota && nota.fretes;
+    if (!mapa || typeof mapa !== 'object') return null;
+    var ctes = [];
+    var totalCent = 0;
+    Object.keys(mapa).forEach(function (k) {
+      var f = mapa[k];
+      if (!f || typeof f !== 'object') return;
+      var cent = emCentavos(f.valor);
+      if (!(cent > 0)) return;
+      totalCent += cent;
+      ctes.push({
+        cte: String(f.cte || k.replace(/^c/, '')),
+        numero: String(f.numero == null ? '' : f.numero),
+        transportadora: String(f.transportadora || ''),
+        emissao: String(f.emissao || ''),
+        valor: cent / 100,
+        valorCte: toNum(f.valorCte),
+        notas: Math.max(1, Math.round(toNum(f.notas)) || 1)
+      });
+    });
+    if (!ctes.length) return null;
+    ctes.sort(function (a, b) {
+      return a.emissao.localeCompare(b.emissao) || a.numero.localeCompare(b.numero) || a.cte.localeCompare(b.cte);
+    });
+    var base = toNum(valorNota != null ? valorNota : nota.valorTotal);
+    return {
+      total: totalCent / 100,
+      // percentual do frete sobre o valor da nota; null quando a nota nao tem valor
+      pct: base > 0 ? (totalCent / 100) / base * 100 : null,
+      base: base > 0 ? base : null,
+      ctes: ctes
+    };
+  }
+
+  // "47.988.390 JOSE ANSELMO NETO PEREIRA" -> "JOSE ANSELMO". O nome de
+  // MEI vem com a raiz do CNPJ na frente; no selo cabem duas palavras.
+  function nomeCurtoTransportadora(nome) {
+    var limpo = String(nome || '').replace(/^\s*\d{2}\.?\d{3}\.?\d{3}\s+/, '').replace(/\s+/g, ' ').trim();
+    if (!limpo) return '';
+    var curto = limpo.split(' ').slice(0, 2).join(' ');
+    return curto.length > 20 ? curto.slice(0, 19) + '…' : curto;
+  }
+
+  // Selo de uma linha: "🚚 TF TRANSPORTES · R$ 5.079,20 · 11,29%".
+  // opcoes: { classe: classes CSS do selo na pagina, valorNota }
+  function seloFrete(nota, opcoes) {
+    var o = opcoes || {};
+    var f = freteDaNota(nota, o.valorNota);
+    if (!f) return '';
+    var nomes = [];
+    f.ctes.forEach(function (c) {
+      var n = nomeCurtoTransportadora(c.transportadora);
+      if (n && nomes.indexOf(n) === -1) nomes.push(n);
+    });
+    var quem = nomes.length === 1 ? nomes[0] : (nomes.length > 1 ? nomes.length + ' transportadoras' : '');
+    var dica = f.ctes.map(function (c) {
+      return 'CT-e ' + (c.numero || '-') + ' · ' + (c.transportadora || 'transportadora não informada') + ' · ' + brl(c.valor);
+    }).join(' | ');
+    return '<span class="' + escapeHtml(o.classe || 'badge') + ' selo-frete" title="' + escapeHtml('Frete: ' + dica) + '">🚚 ' +
+      (quem ? escapeHtml(quem) + ' · ' : '') + brl(f.total) +
+      (f.pct != null ? ' · ' + num(f.pct, 2) + '%' : '') + '</span>';
+  }
+
+  // Quadro do frete para a area aberta da nota (acima dos itens).
+  function linhaFrete(nota, opcoes) {
+    var o = opcoes || {};
+    var f = freteDaNota(nota, o.valorNota);
+    if (!f) return '';
+    var html = '<div class="frete-nota" style="margin-bottom:10px; font-family:var(--font-mono); font-size:12px;">' +
+      '<strong>Frete (CT-e): ' + brl(f.total) + '</strong>' +
+      (f.pct != null ? ' · ' + num(f.pct, 2) + '% sobre a nota (' + brl(f.base) + ')' : '');
+    f.ctes.forEach(function (c) {
+      html += '<br>🚚 ' + escapeHtml(c.transportadora || 'Transportadora não informada') +
+        ' · CT-e ' + escapeHtml(c.numero || '-') +
+        (c.emissao ? ' · ' + fmtData(c.emissao) : '') +
+        (f.ctes.length > 1 ? ' · ' + brl(c.valor) : '') +
+        (c.notas > 1 ? ' · parte desta nota no CT-e de ' + brl(c.valorCte) + ', rateado entre ' + c.notas + ' notas' : '');
+    });
+    return html + '</div>';
+  }
+
+  /* ============================================================
      9d. DANFE simplificado (documento de conferencia interna)
 
      Usado por mais de uma pagina (Controle de Notas e a tela NF-e
@@ -2460,6 +2561,9 @@
     rotularFornecedor: rotularFornecedor,
     casaFornecedor: casaFornecedor,
     notaAImportar: notaAImportar,
+    freteDaNota: freteDaNota,
+    seloFrete: seloFrete,
+    linhaFrete: linhaFrete,
 
     IGNORAR_VINCULO: IGNORAR_VINCULO,
     chaveMarca: chaveMarca,

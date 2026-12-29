@@ -1004,7 +1004,7 @@ Tupan</textarea>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" integrity="sha384-Ke0FJhH7LyRqDxZ0wt+/OXV38yfQVu7g9VPEEGjYmB4RVOY/ta04uecRhsMwT7V3" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-<script src="app-shared.js?v=33"></script>
+<script src="app-shared.js?v=34"></script>
 <!-- A formula de custo/margem/preco. Depende do app-shared.js acima. -->
 <script src="calculo-nucleo.js?v=10"></script>
 <!-- As contas do Painel de metas (dias uteis, previsao, limite 60%). -->
@@ -4480,6 +4480,8 @@ Tupan</textarea>
         '<span class="h-fornecedor">'+escapeHtml(n.nomeEmitente ? fornecedorDaNotaEmitida(n) : '-')+'</span>' +
         '<span class="h-count">NF '+escapeHtml(n.numero||'-')+' · '+qtdItens+' item(ns)</span>' +
         estadoHtml +
+        // Frete (CT-e) gravado pelo Apps Script no documento de "notas".
+        App.seloFrete(info, { classe: 'nf-badge aguarda', valorNota: n.valorTotal }) +
         (docCmp
           ? '<button type="button" class="btn secondary mini" data-vinculo="'+escapeHtml(n.chave)+'" ' +
             'title="'+(chavesVinculadas.has(n.chave) ? 'Desvincular esta NF-e do pedido' : 'Vincular esta NF-e ao pedido ao lado')+'">' +
@@ -4503,6 +4505,7 @@ Tupan</textarea>
         // aqui com a coluna PIS+COFINS, que so' esta tela mostra. Ela
         // ja' cuida do ST total da nota e do link do XML.
         html += '<div style="border:1px solid var(--line); border-top:none; border-radius:0 0 5px 5px; padding:10px; background:var(--card);">' +
+          App.linhaFrete(info, { valorNota: n.valorTotal }) +
           App.tabelaItensNota(n, { comPisCofins: true, larguraMinima: '900px' }) + '</div>';
       }
       html += '</div>';

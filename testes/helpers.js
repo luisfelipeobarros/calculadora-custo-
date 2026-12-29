@@ -858,6 +858,55 @@ assincrono('gravarCarimbado: grava com carimbo e se ajusta as regras que estiver
     /A VENCER/.test(App.tabelaVencimentos(dup, { inicioHoje: ontem })), true);
 })();
 
+// --- Frete (CT-e) de uma nota: campo "fretes" gravado pelo Apps Script ---
+(function () {
+  const umCte = { valorTotal: 19417.20, fretes: { c26261247988390000113570010000000401007140763: {
+    cte: '26261247988390000113570010000000401007140763', numero: '40',
+    transportadora: '47.988.390 JOSE ANSELMO NETO PEREIRA', cnpj: '47988390000113',
+    emissao: '2026-12-29', valor: 1614.87, valorCte: 1614.87, notas: 1 } } };
+  const f1 = App.freteDaNota(umCte);
+  conferir('freteDaNota: um CT-e -> total e percentual sobre a nota',
+    [f1.total, Math.round(f1.pct * 100) / 100, f1.base, f1.ctes.length], [1614.87, 8.32, 19417.2, 1]);
+
+  // Dois CT-e na mesma nota; um deles rateado entre 3 notas.
+  const dois = { valorTotal: 20000, fretes: {
+    cB: { cte: 'B', numero: '40', transportadora: 'JOSE', emissao: '2026-12-29', valor: 0.1, valorCte: 0.1, notas: 1 },
+    cA: { cte: 'A', numero: '9289', transportadora: 'TF TRANSPORTES DE CARGAS E SERVICOS LTDA', emissao: '2026-12-28', valor: 0.2, valorCte: 5079.2, notas: 3 } } };
+  const f2 = App.freteDaNota(dois);
+  conferir('freteDaNota: soma em centavos (0,1 + 0,2 = 0,30) e ordena por emissao',
+    [f2.total, f2.ctes.map(c => c.numero)], [0.3, ['9289', '40']]);
+  conferir('freteDaNota: valorNota informado vence o valorTotal do documento',
+    Math.round(App.freteDaNota(umCte, 16148.70).pct * 100) / 100, 10);
+  conferir('freteDaNota: nota sem valor -> percentual null, nunca divisao por zero',
+    App.freteDaNota({ fretes: umCte.fretes }).pct, null);
+
+  // "Sem CT-e conhecido" e' null — nao e' frete zero.
+  conferir('freteDaNota: sem o campo, mapa vazio, lixo e valor zero -> null',
+    [App.freteDaNota(null), App.freteDaNota({}), App.freteDaNota({ fretes: {} }), App.freteDaNota({ fretes: 'x' }),
+     App.freteDaNota({ fretes: { c1: null, c2: { valor: 0 }, c3: { valor: 'abc' } } })],
+    [null, null, null, null, null]);
+
+  const selo = App.seloFrete(umCte, { classe: 'nf-badge aguarda' });
+  conferir('seloFrete: transportadora curta (sem a raiz do CNPJ do MEI), valor e percentual',
+    [/🚚 JOSE ANSELMO · R\$\s1\.614,87 · 8,32%/.test(selo), /class="nf-badge aguarda selo-frete"/.test(selo)], [true, true]);
+  conferir('seloFrete: duas transportadoras viram contagem',
+    /🚚 2 transportadoras · /.test(App.seloFrete(dois)), true);
+  conferir('seloFrete e linhaFrete: nota sem frete nao desenha nada',
+    [App.seloFrete({ valorTotal: 10 }), App.linhaFrete({ valorTotal: 10 }), App.linhaFrete(undefined)], ['', '', '']);
+
+  const linha = App.linhaFrete(dois);
+  conferir('linhaFrete: mostra o rateio so\' no CT-e dividido',
+    [/CT-e 9289 · 28\/12\/2026 · R\$\s0,20 · parte desta nota no CT-e de R\$\s5\.079,20, rateado entre 3 notas/.test(linha),
+     /CT-e 40 · 29\/12\/2026 · R\$\s0,10(<br>|<\/div>)/.test(linha)], [true, true]);
+  conferir('linhaFrete: com um CT-e so\', o valor nao se repete na linha da transportadora',
+    /47\.988\.390 JOSE ANSELMO NETO PEREIRA · CT-e 40 · 29\/12\/2026<\/div>/.test(App.linhaFrete(umCte)), true);
+
+  // Nome de transportadora vem de XML de terceiro: tem de sair escapado.
+  const xss = { valorTotal: 100, fretes: { c1: { numero: '<b>1', transportadora: '<img src=x onerror=alert(1)> "Y', emissao: '2026-12-01', valor: 5 } } };
+  conferir('seloFrete e linhaFrete escapam transportadora e numero',
+    [/<img|<b>/.test(App.seloFrete(xss)), /<img|<b>/.test(App.linhaFrete(xss))], [false, false]);
+})();
+
 // E o confirmar nao pode voltar a aceitar inputDate por engano.
 conferir('confirmar nao tem mais inputDate',
   /inputDate/.test(fs.readFileSync(path.resolve(__dirname, '..', 'app-shared.js'), 'utf8')), false);

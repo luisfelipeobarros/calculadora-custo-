@@ -833,7 +833,7 @@
 <!-- MESMA versao do index.html (3.11.174, a ultima UMD; v4+ e' ESM-only).
      Duas copias em versoes diferentes seria fonte garantida de bug. -->
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-<script src="app-shared.js?v=33"></script>
+<script src="app-shared.js?v=34"></script>
 <!-- As regras de leitura e casamento do DDA. Depende do app-shared.js acima. -->
 <script src="dda-nucleo.js?v=8"></script>
 <!-- As contas do Simulador de compra (parcelas, rampa, projecao). -->
@@ -3211,6 +3211,9 @@
     } else {
       inner = App.tabelaItensNota(d, { larguraMinima:'760px' });
     }
+    // O frete (CT-e) vem do documento da nota, nao dos itens: aparece
+    // mesmo quando os itens nao estao disponiveis.
+    inner = App.linhaFrete(notasPorChave[chave]) + inner;
     return '<tr' + (fimDaNota ? ' class="fim-expandido"' : '') +
       '><td colspan="' + colunas + '" style="background:var(--stripe2); padding:10px;">' + inner + '</td></tr>';
   }
@@ -3390,7 +3393,9 @@
         '<td>' + escapeHtml(fornecedorEmCelula(n.nomeEmitente, fornecedorDaNota(n))) +
           (ehNfse(n) ? ' <span class="badge avencer" style="font-size:9.5px;">NFS-e</span>' : '') +
           '<div class="chave-nota" style="font-size:10px; color:var(--ink-soft);">' + escapeHtml(n.id) + '</div></td>' +
-        '<td>' + brl(n.valorTotal) + '</td>' +
+        // Frete (CT-e) da nota, gravado pelo Apps Script (campo "fretes").
+        '<td>' + brl(n.valorTotal) +
+          (App.freteDaNota(n) ? '<br>' + App.seloFrete(n, { classe: 'badge avencer' }) : '') + '</td>' +
         '<td>' + (link ? '<a class="acao-mini" href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">⬇ Baixar</a>' : '-') + '</td>' +
         '<td style="white-space:nowrap;">' +
           '<button type="button" class="acao-mini" data-lancar="' + escapeHtml(n.id) + '">✓ Já lançada</button> ' +

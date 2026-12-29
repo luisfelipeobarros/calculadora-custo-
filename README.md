@@ -298,6 +298,35 @@ o que mudou:
 
 ---
 
+## Frete (CT-e) nas notas
+
+Desde 29/12/2026 o Apps Script lê no Espião NF-e (API v2) os CT-e em que
+a empresa é a **tomadora** (quem paga o frete), descobre pelo XML quais
+NF-e cada CT-e transporta e grava a parte de cada nota no campo `fretes`
+do documento da coleção `notas`:
+
+```
+fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
+                              emissao, valor, valorCte, notas } }
+```
+
+- `valor` já é a parte **desta** nota. CT-e com várias notas é rateado
+  pelo valor de cada uma, no script; `valorCte` é o CT-e inteiro e
+  `notas` quantas dividiram.
+- CT-e cancelado é **retirado** do mapa pelo script.
+- Só o script escreve esse campo: ele não está na lista de campos que
+  as regras deixam as telas alterarem, e as gravações das telas (com
+  `merge`) não tocam nele.
+- Nota sem o campo é "sem CT-e conhecido", **não** "frete zero": frete
+  por conta do fornecedor (CIF) não gera CT-e contra a empresa.
+
+As telas só somam e mostram, sempre pelas três funções de
+`app-shared.js` (seção 9c2): `freteDaNota` (total e percentual sobre o
+valor da nota), `seloFrete` (o selo `🚚 transportadora · valor · %` na
+linha da nota) e `linhaFrete` (o quadro acima dos itens). Hoje aparecem
+na aba **A importar** do Controle de Notas e na **NF-e Emitidas** da
+Calculadora.
+
 ## O preço de venda mora em um lugar só
 
 O preço de venda de um produto fica em **Produtos salvos**
