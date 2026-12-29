@@ -309,12 +309,18 @@ do documento da coleção `notas`:
 fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
                               emissao, valor, valorCte, notas,
                               icmsAliq, icmsValor, icmsCte, icmsCst,
-                              icmsSimples } }
+                              icmsSimples, pesoCteKg, pesoKg, rateio } }
 ```
 
 - `valor` já é a parte **desta** nota. CT-e com várias notas é rateado
-  pelo valor de cada uma, no script; `valorCte` é o CT-e inteiro e
-  `notas` quantas dividiram.
+  no script: pelo **peso bruto** de cada nota (`rateio: "peso"`) quando
+  todas informam peso no XML, e pelo valor (`rateio: "valor"`) quando
+  alguma não informa. `valorCte` é o CT-e inteiro e `notas` quantas
+  dividiram.
+- `pesoCteKg` é o peso da carga declarado no CT-e: as telas mostram o
+  **R$/t** (`valorCte ÷ pesoCteKg`), que é como o frete é contratado.
+  `pesoKg` é o peso desta nota. O script também grava `pesoBruto` e
+  `pesoLiquido` no documento da nota quando lê o XML dela para ratear.
 - ICMS do CT-e: `icmsAliq` é a alíquota (%), `icmsValor` a parte desta
   nota (rateada como o frete), `icmsCte` o ICMS do CT-e inteiro,
   `icmsCst` o CST e `icmsSimples` marca transportadora do Simples

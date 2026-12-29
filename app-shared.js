@@ -1309,10 +1309,13 @@
 
        fretes: { c<chave do CT-e>: { cte, numero, transportadora, cnpj,
                  emissao, valor, valorCte, notas,
-                 icmsAliq, icmsValor, icmsCte, icmsCst, icmsSimples } }
+                 icmsAliq, icmsValor, icmsCte, icmsCst, icmsSimples,
+                 pesoCteKg, pesoKg, rateio } }
 
      "valor" ja' e' a parte DESTA nota (CT-e com varias notas e'
-     rateado pelo valor de cada uma, la' no script); "valorCte" e' o
+     rateado la' no script: pelo PESO BRUTO de cada nota quando todas
+     informam peso — rateio "peso" — e pelo valor quando alguma nao
+     informa — rateio "valor"); "valorCte" e' o
      CT-e inteiro e "notas" quantas dividiram. CT-e cancelado e'
      RETIRADO do mapa pelo script — aqui nao ha' o que filtrar.
 
@@ -1321,6 +1324,10 @@
      icmsCst o CST e icmsSimples = transportadora do Simples Nacional
      (sem ICMS destacado). Frete gravado antes de 29/12/2026 10h40 pode
      nao ter esses campos: icmsAliq ausente = "nao sei", nao "0%".
+
+     Peso: pesoCteKg e' o peso da carga declarado no CT-e (e' dele que
+     sai o R$/t, que e' como o frete e' contratado); pesoKg e' o peso
+     desta nota. Zero ou ausente = nao informado.
 
      As telas so' somam e mostram. Nota sem o campo (ou com o mapa
      vazio) devolve null: "sem CT-e conhecido", que NAO e' "frete zero"
@@ -1350,7 +1357,12 @@
         icmsAliq: (f.icmsAliq == null || !isFinite(Number(f.icmsAliq))) ? null : Number(f.icmsAliq),
         icmsValor: emCentavos(f.icmsValor) / 100,
         icmsCst: String(f.icmsCst || ''),
-        icmsSimples: f.icmsSimples === true
+        icmsSimples: f.icmsSimples === true,
+        pesoCteKg: Math.max(0, toNum(f.pesoCteKg)),
+        pesoKg: Math.max(0, toNum(f.pesoKg)),
+        rateio: (f.rateio === 'peso' || f.rateio === 'valor') ? f.rateio : '',
+        // R$ por tonelada do CT-e inteiro; null quando o CT-e nao declara peso
+        porTon: (toNum(f.pesoCteKg) > 0 && toNum(f.valorCte) > 0) ? toNum(f.valorCte) / toNum(f.pesoCteKg) * 1000 : null
       });
       icmsCent += emCentavos(f.icmsValor);
     });
@@ -1405,6 +1417,7 @@
     var dica = f.ctes.map(function (c) {
       var icms = textoIcmsFrete(c);
       return 'CT-e ' + (c.numero || '-') + ' · ' + (c.transportadora || 'transportadora não informada') + ' · ' + brl(c.valor) +
+        (c.porTon != null ? ' · ' + brl(c.porTon) + '/t' : '') +
         (icms ? ' · ' + icms : '');
     }).join(' | ');
     return '<span class="' + escapeHtml(o.classe || 'badge') + ' selo-frete" title="' + escapeHtml('Frete: ' + dica) + '">🚚 ' +
@@ -1425,7 +1438,10 @@
         ' · CT-e ' + escapeHtml(c.numero || '-') +
         (c.emissao ? ' · ' + fmtData(c.emissao) : '') +
         (f.ctes.length > 1 ? ' · ' + brl(c.valor) : '') +
-        (c.notas > 1 ? ' · parte desta nota no CT-e de ' + brl(c.valorCte) + ', rateado entre ' + c.notas + ' notas' : '');
+        (c.notas > 1 ? ' · parte desta nota no CT-e de ' + brl(c.valorCte) + ', rateado ' +
+          (c.rateio === 'peso' ? 'por peso ' : (c.rateio === 'valor' ? 'pelo valor ' : '')) + 'entre ' + c.notas + ' notas' : '') +
+        (c.porTon != null ? ' · <strong>' + brl(c.porTon) + '/t</strong> (' + num(c.pesoCteKg, 0) + ' kg' +
+          (c.notas > 1 && c.pesoKg > 0 ? ', ' + num(c.pesoKg, 0) + ' kg desta nota' : '') + ')' : '');
       var icms = textoIcmsFrete(c);
       if (icms) html += ' · ' + escapeHtml(icms);
     });

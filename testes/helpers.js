@@ -926,6 +926,27 @@ assincrono('gravarCarimbado: grava com carimbo e se ajusta as regras que estiver
   conferir('linhaFrete: aliquota quebrada (7,5%) sai no formato brasileiro',
     /ICMS 7,5% · R\$\s7,50/.test(App.linhaFrete({ valorTotal: 1000, fretes: { c1: { numero: '1', valor: 100, icmsAliq: 7.5, icmsValor: 7.5 } } })), true);
 
+  // Peso da carga e R$ por tonelada (e' assim que o frete e' contratado).
+  const comPeso = { valorTotal: 19417.20, fretes: {
+    cA: { numero: '9289', transportadora: 'TF', emissao: '2026-12-28', valor: 1643.27, valorCte: 5079.20, notas: 3,
+          pesoCteKg: 44167.7, pesoKg: 14289.55, rateio: 'peso' },
+    cB: { numero: '40', transportadora: 'JOSE', emissao: '2026-12-29', valor: 1614.87, valorCte: 1614.87, notas: 1,
+          pesoCteKg: 14289.55, pesoKg: 14289.55, rateio: '' } } };
+  const fp = App.freteDaNota(comPeso);
+  conferir('freteDaNota: R$/t = frete do CT-e inteiro / peso da carga (115,00 e 113,01)',
+    fp.ctes.map(c => [Math.round(c.porTon * 100) / 100, c.pesoCteKg, c.pesoKg, c.rateio]),
+    [[115, 44167.7, 14289.55, 'peso'], [113.01, 14289.55, 14289.55, '']]);
+  const lp = App.linhaFrete(comPeso);
+  conferir('linhaFrete: "rateado por peso entre 3 notas", R$/t, peso da carga e desta nota',
+    [/rateado por peso entre 3 notas · <strong>R\$\s115,00\/t<\/strong> \(44\.168 kg, 14\.290 kg desta nota\)/.test(lp),
+     /CT-e 40 · 29\/12\/2026 · R\$\s1\.614,87 · <strong>R\$\s113,01\/t<\/strong> \(14\.290 kg\)<\/div>/.test(lp)], [true, true]);
+  conferir('linhaFrete: rateio pelo valor e\' dito com todas as letras',
+    /rateado pelo valor entre 2 notas/.test(App.linhaFrete({ valorTotal: 100, fretes: { c1: { numero: '1', valor: 5, valorCte: 10, notas: 2, rateio: 'valor' } } })), true);
+  conferir('freteDaNota: CT-e sem peso declarado -> porTon null, e a linha nao inventa R$/t',
+    [f1.ctes[0].porTon, /\/t/.test(App.linhaFrete(umCte)), /\/t/.test(App.seloFrete(umCte))], [null, false, false]);
+  conferir('seloFrete: o R$/t vai na dica',
+    /title="[^"]*R\$\s115,00\/t/.test(App.seloFrete(comPeso)), true);
+
   // Nome de transportadora vem de XML de terceiro: tem de sair escapado.
   const xss = { valorTotal: 100, fretes: { c1: { numero: '<b>1', transportadora: '<img src=x onerror=alert(1)> "Y', emissao: '2026-12-01', valor: 5 } } };
   conferir('seloFrete e linhaFrete escapam transportadora e numero',
