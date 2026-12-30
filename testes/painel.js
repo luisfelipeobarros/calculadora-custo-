@@ -387,6 +387,15 @@ eq('campo vazio = apagar; numero a brasileira = valor; texto que nao e numero = 
   ['', '  ', '6.470.000', 'R$ 1.234,56', ' 0 ', 'abc', '6,47mi', '-', '12a'].map(t => P.valorDigitado(t)),
   [{ vazio: true }, { vazio: true }, { valor: 6470000 }, { valor: 1234.56 }, { valor: 0 },
    { invalido: true }, { invalido: true }, { invalido: true }, { invalido: true }]);
+// Auditoria de 30/12/2026: a validacao deixava passar espaco e separador
+// repetido, e a conversao parava no primeiro: "6 470 000" virava 6. A
+// correcao e' do leitor de numeros (App.parseNumeroBR): espaco entre
+// grupos de tres e' milhar; o resto e' invalido — nunca o comeco do texto.
+eq('espaco como milhar vale ("6 470 000" = 6.470.000, nunca 6); separador fora do lugar e invalido',
+  ['6 470 000', '1 234,56', 'R$ 6 470 000,50', '-1 000', '1..2', '1,2,3', '6 47', '1 2 3', '1.2.3'].map(t => P.valorDigitado(t)),
+  [{ valor: 6470000 }, { valor: 1234.56 }, { valor: 6470000.5 }, { valor: -1000 }, { invalido: true }, { invalido: true }, { invalido: true }, { invalido: true }, { invalido: true }]);
+eq('unidade no campo de dinheiro continua invalida (o campo e so numero)',
+  ['100 reais', '10%', '5-3'].map(t => P.valorDigitado(t)), [{ invalido: true }, { invalido: true }, { invalido: true }]);
 
 // ── A pagar por semana de pagamento (sab-sex) dentro do mes ──
 // A regra combinada em 30/08/2026: cada semana soma SO os vencimentos

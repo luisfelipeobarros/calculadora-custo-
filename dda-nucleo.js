@@ -714,6 +714,14 @@
     return resultado(ESTRATEGIA_PADRAO, { ambiguo: true, candidatas: cands, motivo: motivo });
   }
 
+  // O casamento veio pelo numero da nota SEM o vencimento confirmar
+  // (passo 2 de casarNaNota: so' o valor bateu, com ou sem desempate
+  // pela parcela). E' o caso em que a conferencia olha tambem o cedente.
+  function casouSemVencimento(casamento) {
+    var como = (casamento && casamento.como) || [];
+    return como.indexOf('nota') !== -1 && como.indexOf('valor') !== -1 && como.indexOf('vencimento') === -1;
+  }
+
   function casarNaNota(r, base, doc) {
     var rot = ESTRATEGIA_PADRAO;
     var daNota = base.porNota[doc.nota] || [];
@@ -1153,6 +1161,17 @@
           problemas.push({ tipo: 'ultimoRecursoForaDoLote', gravidade: GRAVIDADE.BRANCO,
             texto: 'casou só por valor e vencimento, e o cedente do boleto não é o fornecedor da duplicata — ' +
               'confira e baixe pelo botão da linha (não entra no lote)' });
+        } else if (casouSemVencimento(casamento) && !nomesCompativeis(d.nomeEmitente, r.beneficiario)) {
+          // Casou pelo NUMERO da nota e pelo valor, mas o vencimento nao
+          // confirma e o cedente nao e' o emitente: numero de nota se
+          // repete entre fornecedores (a nota 1234 de um e a 1234 de
+          // outro), e com o valor dentro da tolerancia o boleto de um
+          // caia na duplicata do outro e ia para o lote (auditoria de
+          // 30/12/2026). Mesmo tratamento do ultimo recurso: avisa e
+          // deixa a baixa para o botao da linha.
+          problemas.push({ tipo: 'cedenteDiferenteForaDoLote', gravidade: GRAVIDADE.BRANCO,
+            texto: 'casou pelo número da nota e pelo valor, mas o vencimento é outro e o cedente do boleto não é o fornecedor da duplicata — ' +
+              'pode ser a nota de mesmo número de outro fornecedor: confira e baixe pelo botão da linha (não entra no lote)' });
         }
       } else if (situacaoBaixada(r.situacao) && d.pago !== true) {
         // BAIXADO sem pagamento registrado aqui: o cedente tirou o
@@ -1256,7 +1275,7 @@
     var baixaveis = linhas.filter(function (l) {
       return l.casamento.duplicata && gravidadeDa(l) < GRAVIDADE.VERMELHO &&
         l.problemas.some(function (p) { return p.tipo === 'bancoBaixouNosNao'; }) &&
-        !l.problemas.some(function (p) { return p.tipo === 'ultimoRecursoForaDoLote'; });
+        !l.problemas.some(function (p) { return p.tipo === 'ultimoRecursoForaDoLote' || p.tipo === 'cedenteDiferenteForaDoLote'; });
     });
 
     var resumo = { vermelhos: 0, amarelos: 0, brancos: 0, ok: 0, totalCentavos: 0 };

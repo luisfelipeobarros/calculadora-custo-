@@ -9,7 +9,7 @@ Seis páginas (Calculadora, Controle de Notas, Assistências, Dashboard, Etiquet
 | `assistencias.html` | Assistências/reclamações e avarias (gerentes de vendas, no celular) |
 | `etiquetas.html` | Etiquetas de gôndola: azul (comprado, em trânsito) e vermelha (sem estoque, não faturado), com importação do relatório de estoque do sistema — instalável (`manifest-etiquetas.json`) |
 | `lancamentos.html` | Redireciona para o Controle de Notas (as telas Lançamentos e Cadastros moram lá desde 04/09/2026) |
-| `dashboard.html` | Dashboard de vendas (Google Sheets) — relatório atrás de login, instalável como app (`manifest-dashboard.json`) |
+| `dashboard.html` | Dashboard de vendas (lê a coleção `vendas` do Firestore; a planilha do Google Sheets fica só de reserva) — relatório atrás de login, instalável como app (`manifest-dashboard.json`) |
 | `calculo-nucleo.js` | **A fórmula**: alíquotas, custo, margem, preço-alvo, metas |
 | `app-shared.css` | Design system comum aos apps |
 | `app-shared.js` | Helpers, login, avisos, roteador — comum aos apps |
@@ -37,7 +37,8 @@ Por isso os HTML referenciam os arquivos com um número de versão:
 ```
 
 **Ao mexer nos arquivos compartilhados, aumente esse número em todos os
-HTML que os carregam** (os números acima são os de hoje; eles só crescem). Trocar `?v=12` por `?v=13` faz cada navegador baixar a versão nova
+HTML que os carregam** (os números acima são só um exemplo — os de hoje
+estão em `testes/versoes.json`; eles só crescem). Trocar `?v=12` por `?v=13` faz cada navegador baixar a versão nova
 na hora, sem ninguém precisar limpar cache. O `node testes/executar.js`
 reclama se a referência estiver sem `?v=`, se dois HTML apontarem versões
 diferentes do mesmo arquivo, e — desde 11/11/2026 — se um arquivo
@@ -977,6 +978,128 @@ Bradesco pelo número do documento.
   mexe com gravação offline no celular e pede teste no aparelho.
 - **Nomes de categorias e CNPJ no código:** já estão no histórico público
   do repositório; tirá-los do arquivo atual não os apaga de lá.
+
+---
+
+## Auditoria de 30/12/2026: o que mudou de comportamento
+
+Revisão completa depois das mudanças de dezembro (frete por CT-e, Radar
+com dias zerado). Nada foi testado em navegador de verdade: as correções
+passaram pela suíte em Node. As regras do Firestore não mudaram (só um
+comentário).
+
+### Radar
+
+- **Baixa da carteira por quantidade e por data de emissão.** Uma nota só
+  atende pedido feito até a emissão dela, do mais antigo para o mais novo,
+  e só até a quantidade dela: a nota de 100 não baixa mais dois pedidos de
+  100 (o Radar mandava comprar de novo o que já estava pedido). Pedido
+  atendido em parte fica em carteira com o que falta (`carteira.aberto`;
+  a tela mostra "falta chegar N"). Campos novos, só acrescentados:
+  `movimentos[ean].notas`, `carteira[cod].notasUsadas`.
+- **Mesmo produto em várias linhas da nota soma** (60 + 40 fecha o pedido
+  de 100). Nesse caso o item grava o uso por linha em `notasNfe[].linhas`.
+- **`qtdNfe` é a quantidade atribuída ao item**, nunca maior que o pedido.
+- **Parcial com tolerância de 3%** (`TOLERANCIA_PARCIAL`): pedido de
+  100 m² que veio 99,84 fecha como completo. É a diferença de caixa.
+- **Desvincular uma nota preserva as outras** do mesmo item.
+- **Média por mês na tela** (`mediaMes`, `mediaMesBruta`): relatório de 3
+  meses mostra a venda dividida por 3; com "Corrigir pela falta", a média
+  corrigida. A conta da sugestão continua por dia (`diasDoMes` converte).
+- **Consulta de estoque fora da aba.** Com um termo na busca, o botão
+  "＋ Ver também N produto(s) da busca fora desta aba" mostra os produtos
+  que batem com a busca em qualquer situação, com um selo dizendo onde
+  estão ("em: chegando", "sem pendência"). Com a aba vazia eles aparecem
+  direto. Em Comprar, Conferir e Em falta cada um tem um campo "reforço":
+  a quantidade digitada entra na cotação do fornecedor.
+- **Busca por várias palavras:** "almeida broadway" acha o Broadway da
+  Cerâmica Almeida (todas as palavras, em qualquer ordem e campo).
+- **"Criar cotação" também na aba Em falta.**
+- **Importação:** a parte `radarVendas_pN` que sobra é regravada vazia em
+  vez de apagada (as regras proíbem apagar em `config`, e o lote inteiro
+  era recusado). Cabeçalhos "Dias_Zerado"/"Zerado_Ha" são aceitos, e a
+  importação avisa quando "Corrigir pela falta" está marcado e o relatório
+  não trouxe os dias zerado. Catálogo do Etiquetas acima de 900 mil
+  caracteres não é gravado, com mensagem clara.
+- **Parâmetros:** mexer neles depois de uma carga que falhou não recalcula
+  em cima de dado incompleto.
+
+**Cópia do núcleo no Apps Script.** A importação automática do Radar roda
+uma cópia do `radar-nucleo.js` no Apps Script. Toda vez que o núcleo
+mudar: `node testes/gerar-radar-apps-script.js` e colar o arquivo gerado
+(`amostras/RadarNucleo_AppsScript.txt`, fora do git) no editor. O gerador
+confere que a cópia dá o mesmo resultado do núcleo antes de gravar;
+`--conferir` só diz se a cópia local está em dia.
+
+### Calculadora
+
+- **Edição completa da cotação:** rebaixar o status de um item passa a
+  valer (`nfeRecusadas` é lido e gravado nessa tela também).
+- **Modo Lote acompanha a tabela** ao remover item, trocar correspondência
+  ou digitar o preço atual.
+- **Histórico em memória na sessão:** voltar à aba não relê as 200
+  cotações. Aparece "lido às HH:MM" e o botão "⟳ Recarregar". Relê sozinho
+  ao salvar cotação nova, no login e na troca de banco. Mudança feita em
+  outro aparelho só aparece com o Recarregar.
+- **Sem internet**, salvar ficha ou cotação nova avisa que a gravação fica
+  na fila do navegador.
+
+### Controle de Notas
+
+- **Previsão de entrega** só grava data completa com ano plausível.
+- **Vendas e Custos** depois de F5 ou link direto esperam o login e leem
+  do banco.
+- **Pagamento reconferido:** se o item foi pago ou excluído em outro
+  computador com o diálogo aberto, nada é gravado. No lote, qualquer item
+  que mudou aborta o lote inteiro (a soma conferida já não vale).
+- **Valor pago mais de 10% diferente do devido** pede confirmação com os
+  dois valores (boleto, interno e total do lote; não vale para o DDA).
+- **Mês já exportado ao contador:** o aviso aparece dentro do diálogo,
+  antes de confirmar, e depois de gravado fica na tela até ser fechado.
+- **Recorrentes:** cada item do aviso tem o seu "criar".
+- **Falha de carga** que não é de permissão mostra "Não carregou — Tentar
+  de novo" em vez de "carregando..." para sempre.
+- **Custos:** padrão embutido de custo não classifica mais ENTRADA em
+  conta genérica como estorno (depósito de "JS SERVICOS" abatia o custo);
+  vai para "a classificar". A regra de texto da configuração continua
+  valendo nos dois sentidos. Lançamento sem sequencial descartado como
+  cópia, mas com histórico diferente, gera aviso próprio na prévia.
+- **DDA:** boleto que casa por nota e valor, com vencimento diferente e
+  cedente diferente do emitente, fica fora do lote de baixa.
+
+### Camada comum
+
+- **`parseNumeroBR`/`parseDinheiroBR`:** unidade no fim é ignorada
+  ("89,90 m²" = 89,9; antes virava 8.990), espaço vale como milhar, e
+  sobra estranha devolve `null`.
+- **`dataDeCelula`** aceita 5/3/2026 e recusa data que não existe.
+- **`safeUrl`** só aceita http(s); domínio sem esquema ganha `https://`.
+- **Frete:** CT-e contado uma vez; transportadora com e sem CNPJ na mesma
+  linha; "Último" determinístico; M2 = M²; sem "R$ 0,00" sem valor do CT-e.
+
+### Etiquetas, Assistências e Dashboard
+
+- **Assistências:** ficha existente grava as fotos em transação e precisa
+  de internet. Ficha aberta sem rede não carrega as fotos e o salvar não
+  mexe nelas. Sair de ficha mexida pede confirmação.
+- **Mapa da exposição:** gravação em transação com `versao`; o segundo
+  aparelho vê "outro aparelho alterou o mapa" em vez de sobrescrever.
+  Peça girada redimensiona com o canto oposto parado.
+- **Saldão:** reabrir é barrado se o produto já tem outro ativo.
+- **Dashboard:** mensagem com botão Recarregar se os gráficos não baixam.
+
+### O que ficou de fora, e por quê
+
+- **Script do coletor (Apps Script):** a cópia local em `amostras/` está
+  atrás da versão do editor (não tem a leitura de CT-e). Três correções
+  esperam a versão atual: gravação que falha sozinha no lote some sem
+  aviso; `noSistemaEm` é regravado ao reprocessar; lote recusado trava.
+- **Conferência de integridade do worker do pdf.js:** mexe na leitura de
+  PDF e pede teste em navegador.
+- **Id do lançamento importado sem sequencial:** mudar duplicaria o que já
+  foi importado; ficou o aviso.
+- **Cotações que já contaram a mesma nota duas vezes** pelo núcleo antigo
+  não são desfeitas; só os casamentos novos respeitam a quantidade.
 
 ---
 

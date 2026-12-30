@@ -265,10 +265,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" integrity="sha384-I1LYojsZ5RM1cOda44Z2h42Qa6YfsQ1XkXxREnhp4ueYBR/4d1pG1K+NZM537Vsj" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" integrity="sha384-Ke0FJhH7LyRqDxZ0wt+/OXV38yfQVu7g9VPEEGjYmB4RVOY/ta04uecRhsMwT7V3" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
-<script src="app-shared.js?v=34"></script>
-<script src="etiquetas-nucleo.js?v=15"></script>
+<script src="app-shared.js?v=35"></script>
+<script src="etiquetas-nucleo.js?v=16"></script>
 <!-- Mapa dos expositores e o cadastro do que esta' em cada um (aba Exposicao). -->
-<script src="exposicao-nucleo.js?v=4"></script>
+<script src="exposicao-nucleo.js?v=5"></script>
 <script>
 (() => {
   'use strict';
@@ -536,10 +536,8 @@
   function registrarSaldao(dados){
     // O mesmo produto duas vezes no saldao ativo viraria duas linhas com
     // o mesmo estoque (pelo codigo interno ou pelas barras).
-    const cod = String(dados.codigo || '').trim(), ean = String(dados.ean || '').replace(/\D/g, '');
-    const repetido = N.saldoesAtivos(saldoes).find(s =>
-      (cod && String(s.codigo || '').trim() === cod) || (ean && String(s.ean || '').replace(/\D/g, '') === ean));
-    if(repetido) return Promise.reject(new Error('"' + (repetido.produto || cod) + '" já está no saldão desde ' + App.fmtData(repetido.criadaEm) + '.'));
+    const repetido = N.saldaoRepetido(saldoes, dados);
+    if(repetido) return Promise.reject(new Error('"' + (repetido.produto || String(dados.codigo || '').trim()) + '" já está no saldão desde ' + App.fmtData(repetido.criadaEm) + '.'));
     return App.comAuth(() => db.collection('etiquetas').add(Object.assign({
       tipo: 'saldao', local: 'interno', obs: null, estoqueInicial: null, ean: null, codigo: null,
       criadaEm: App.hojeISO(), encerradaEm: null, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
@@ -606,6 +604,16 @@
       App.comAuth(() => db.collection('etiquetas').doc(id).delete()).catch(e => App.toastErro('Erro ao apagar', e));
       return;
     }
+    // Reabrir passa pela mesma conferência do registrar: sem ela, o
+    // produto que já ganhou outro saldão ficava duas vezes ativo
+    // (auditoria de 30/12/2026).
+    if(b.dataset.sd === 'reabrir'){
+      const repetido = N.saldaoRepetido(saldoes, s, id);
+      if(repetido){
+        App.toast('"' + (repetido.produto || s.produto || '') + '" já está no saldão desde ' + App.fmtData(repetido.criadaEm) + ' — não reabri este registro.', 'info');
+        return;
+      }
+    }
     const campos = b.dataset.sd === 'local' ? { local: s.local === 'externo' ? 'interno' : 'externo' }
       : b.dataset.sd === 'encerrar' ? { encerradaEm: App.hojeISO() } : { encerradaEm: null };
     b.disabled = true;
@@ -665,6 +673,14 @@
   function gravarCatalogo(itens){
     const doc = N.montarCatalogo(itens, App.hojeISO());
     if(!doc.qtd) return Promise.resolve();
+    // Documento perto do teto do Firestore (1 MiB): não grava e diz por
+    // quê, em vez do erro genérico. O catálogo anterior continua valendo.
+    if(!N.catalogoCabe(doc)){
+      App.toastErro('Catálogo de produtos não foi atualizado', 'a planilha tem ' + doc.qtd + ' produtos e o catálogo passou do tamanho que cabe em um documento (' +
+        Math.round(doc.porCodigoJson.length / 1000) + ' mil de ' + Math.round(N.LIMITE_CATALOGO_CHARS / 1000) + ' mil caracteres). ' +
+        'O catálogo anterior continua valendo — peça para dividir o catálogo em partes.');
+      return Promise.resolve();
+    }
     return App.comAuth(() => db.collection('config').doc(CATALOGO_DOC).set(doc))
       .then(() => { catalogo = N.expandirCatalogo(doc); render(); })
       .catch(e => App.toastErro('Erro ao guardar o catálogo de produtos', e));
@@ -1006,8 +1022,23 @@
   }
 
   let cargaEmAndamento = null;
+  let cargaForcada = false; // a carga em andamento já é uma forçada?
+  let recargaPedida = null; // "Recarregar" tocado com uma carga comum em andamento
   function carregar(forcar){
-    if(cargaEmAndamento) return cargaEmAndamento;
+    if(cargaEmAndamento){
+      // Carga comum pedida no meio de outra, ou Recarregar no meio de
+      // uma carga que já é forçada: a que está rodando serve.
+      if(!forcar || cargaForcada) return cargaEmAndamento;
+      // Recarregar no meio de uma carga NÃO forçada: antes devolvia a
+      // carga em andamento e o "forçar" se perdia calado (auditoria de
+      // 30/12/2026). Agora a carga forçada roda logo depois dela — uma
+      // só, por mais que o botão seja tocado.
+      if(!recargaPedida){
+        recargaPedida = cargaEmAndamento.then(() => { recargaPedida = null; return carregar(true); });
+      }
+      return recargaPedida;
+    }
+    cargaForcada = !!forcar;
     cargaEmAndamento = baixar(!!forcar).then(() => { cargaEmAndamento = null; });
     return cargaEmAndamento;
   }
@@ -1077,7 +1108,14 @@
         App.comAuth(() => db.collection('exposicao').get()),
         App.comAuth(() => db.collection('config').doc(MAPA_DOC).get())
       ]);
-      exLayout = docMapa.exists && docMapa.data().pecas ? { pecas: docMapa.data().pecas } : { pecas: {} };
+      // Ajuste do mapa ainda por gravar (espera do debounce ou gravação
+      // em andamento): o que está na tela é mais novo que o lido — fica.
+      if(exGravarTimer == null && !exGravando){
+        const dadosMapa = docMapa.exists ? (docMapa.data() || {}) : null;
+        exLayout = dadosMapa && dadosMapa.pecas ? { pecas: dadosMapa.pecas } : { pecas: {} };
+        exMapaMarca = X.marcaDoMapa(dadosMapa);
+        exMapaConflito = false;
+      }
       const mapa = {};
       snap.docs.forEach(d => { mapa[d.id] = d.data() || {}; });
       exposicao = mapa;
@@ -1180,13 +1218,69 @@
   // Cada mudanca vira o override inteiro gravado em config/exposicaoMapa
   // (debounce: arrastar gera dezenas de passos). O desenho do codigo
   // continua sendo o "restaurar".
-  let exGravarTimer = null;
+  //
+  // DOIS APARELHOS (auditoria de 30/12/2026): o mapa era lido na
+  // abertura e regravado inteiro a partir dessa cópia — quem gravava
+  // por último apagava, calado, o ajuste do outro. Agora a gravação é
+  // uma transação que confere se o documento no servidor ainda é o que
+  // este aparelho conhece (X.marcaDoMapa). Se não for, NADA é gravado,
+  // a edição trava e a tela pede para recarregar o mapa. Transação só
+  // roda com internet — como o cadastro dos expositores.
+  let exGravarTimer = null;       // espera do debounce (null = nada esperando)
+  let exGravando = false;         // transação em andamento (uma por vez)
+  let exGravarDeNovo = false;     // houve ajuste enquanto ela rodava
+  let exMapaMarca = 'novo';       // versão de config/exposicaoMapa que este aparelho conhece
+  let exMapaConflito = false;     // outro aparelho gravou: nada é gravado até recarregar
+  function avisarConflitoDoMapa(){
+    App.toast('Outro aparelho alterou o mapa. O que você mudou agora não foi gravado — toque em "Recarregar o mapa".', 'erro');
+  }
   function gravarLayout(){
+    if(exMapaConflito){ avisarConflitoDoMapa(); return; }
     clearTimeout(exGravarTimer);
-    exGravarTimer = setTimeout(() => {
-      App.comAuth(() => db.collection('config').doc(MAPA_DOC).set({ pecas: exLayout.pecas, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() }))
-        .catch(e => App.toastErro('Erro ao gravar o mapa', e));
-    }, 600);
+    exGravarTimer = setTimeout(() => { exGravarTimer = null; gravarLayoutAgora(); }, 600);
+  }
+  async function gravarLayoutAgora(){
+    // Uma gravação por vez: duas transações do mesmo aparelho disputando
+    // o documento fariam a segunda se achar "outro aparelho".
+    if(exGravando){ exGravarDeNovo = true; return; }
+    exGravando = true;
+    try{
+      do{
+        exGravarDeNovo = false;
+        const pecas = exLayout.pecas;
+        const ref = db.collection('config').doc(MAPA_DOC);
+        const nova = await App.comAuth(() => db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          const noServidor = snap.exists ? (snap.data() || {}) : null;
+          if(X.marcaDoMapa(noServidor) !== exMapaMarca){
+            const erro = new Error('Outro aparelho alterou o mapa.');
+            erro.conflitoDoMapa = true;
+            throw erro;
+          }
+          const versao = X.versaoDoMapa(noServidor) + 1;
+          tx.set(ref, { pecas, versao, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+          return versao;
+        }));
+        exMapaMarca = X.marcaDoMapa({ versao: nova });
+      } while(exGravarDeNovo);
+    }catch(e){
+      if(e && e.conflitoDoMapa){
+        exMapaConflito = true;
+        exGravarDeNovo = false;
+        avisarConflitoDoMapa();
+        renderExEdicao();
+      } else {
+        App.toastErro('Erro ao gravar o mapa (editar o mapa precisa de internet)', e);
+      }
+    }finally{
+      exGravando = false;
+    }
+  }
+  // Busca o mapa como está no servidor (depois do aviso de conflito).
+  async function recarregarMapa(){
+    await carregarExposicao();
+    exPecaSel = null;
+    renderExposicao();
   }
   function renderExEdicao(){
     const el = $('exEdicao');
@@ -1196,6 +1290,11 @@
     el.style.display = '';
     const pc = exPecaSel ? X.pecaAtual(exLayout, exPecaSel) : null;
     const b = (acao, rot, title) => '<button type="button" class="btn secondary mini" data-ed="' + acao + '" title="' + escapeHtml(title || rot) + '">' + rot + '</button>';
+    if(exMapaConflito){
+      el.innerHTML = '<span class="mono" style="color:var(--loss); font-weight:700;">⚠ Outro aparelho alterou o mapa. O que você mudou depois disso NÃO foi gravado.</span>' +
+        b('recarregar-mapa', '⟳ Recarregar o mapa', 'Busca o mapa como o outro aparelho deixou');
+      return;
+    }
     el.innerHTML = (pc
       ? '<span class="mono"><b>' + escapeHtml(pc.id) + '</b>' + (X.EXPOSITORES.filter(x => x.id === pc.id).length > 1 ? ' (pedaço ' + (Number(pc.chave.split('#')[1]) + 1) + ')' : '') +
           ' · ' + pc.x + ',' + pc.y + ' · ' + pc.w + '×' + pc.h + (pc.rot ? ' · ' + pc.rot + '°' : '') + '</span>' +
@@ -1207,6 +1306,8 @@
   }
   App.delegar($('exEdicao'), 'click', '[data-ed]', async (b) => {
     const a = b.dataset.ed;
+    if(a === 'recarregar-mapa'){ b.disabled = true; await recarregarMapa(); return; }
+    if(exMapaConflito){ avisarConflitoDoMapa(); return; }
     if(a === 'restaurar-tudo'){
       const okRes = await App.confirmar({ titulo: 'Restaurar o desenho original', mensagem: 'Todas as peças editadas voltam para a posição do desenho original. Continuar?', confirmar: 'Restaurar' });
       if(!okRes) return;
@@ -1223,7 +1324,13 @@
     gravarLayout();
     renderExposicao();
   });
-  $('exEditarBtn').addEventListener('click', () => { exEditando = !exEditando; exPecaSel = null; if(exEditando) exSelecionado = null; renderExposicao(); });
+  $('exEditarBtn').addEventListener('click', () => {
+    exEditando = !exEditando; exPecaSel = null;
+    if(exEditando) exSelecionado = null;
+    renderExposicao();
+    // Saiu da edição com o aviso de conflito na tela: o mapa volta a ser o do servidor.
+    if(!exEditando && exMapaConflito) recarregarMapa();
+  });
   // Arrastar com o dedo ou o mouse: pointer events, em unidades do viewBox.
   let exArrasto = null;
   function pontoSvg(ev){
@@ -1235,6 +1342,7 @@
     if(!exEditando) return;
     const alvo = ev.target.closest('[data-puxador], [data-peca]');
     if(!alvo) return;
+    if(exMapaConflito){ avisarConflitoDoMapa(); return; }
     ev.preventDefault();
     const chave = alvo.dataset.puxador || alvo.dataset.peca;
     const modo = alvo.dataset.puxador ? 'tamanho' : 'mover';
@@ -1248,15 +1356,12 @@
     const dx = pt.x - exArrasto.origem.x, dy = pt.y - exArrasto.origem.y;
     if(Math.abs(dx) < X.GRADE / 2 && Math.abs(dy) < X.GRADE / 2 && !exArrasto.moveu) return;
     exArrasto.moveu = true;
-    let delta = { dx, dy };
-    if(exArrasto.modo !== 'mover'){
-      // Peca GIRADA: largura e altura estao nos eixos dela, nao nos da
-      // tela — o arrasto e' girado de volta antes de virar tamanho.
-      const pc = X.pecaAtual(exArrasto.base, exArrasto.chave);
-      const r = ((pc && pc.rot) || 0) * Math.PI / 180;
-      delta = { dw: dx * Math.cos(r) + dy * Math.sin(r), dh: -dx * Math.sin(r) + dy * Math.cos(r) };
-    }
-    exLayout = X.ajustarPeca(exArrasto.base, exArrasto.chave, delta);
+    // Tamanho: a regra mora no nucleo (redimensionarPeca) — leva o
+    // arrasto para os eixos da peca GIRADA e segura o canto oposto no
+    // lugar, para o puxador acompanhar o dedo.
+    exLayout = exArrasto.modo === 'mover'
+      ? X.ajustarPeca(exArrasto.base, exArrasto.chave, { dx, dy })
+      : X.redimensionarPeca(exArrasto.base, exArrasto.chave, { dx, dy });
     renderExposicao();
   });
   const fimArrasto = () => { if(!exArrasto) return; if(exArrasto.moveu) gravarLayout(); exArrasto = null; };
@@ -1272,7 +1377,10 @@
   });
   $('exBusca').addEventListener('input', App.debounce(renderExposicao, 250));
   $('etqExposicaoBtn').addEventListener('click', () => { irParaGrupo('exposicao'); $('exBusca').focus(); });
-  $('exVoltarBtn').addEventListener('click', () => { if(exEditando){ exEditando = false; exPecaSel = null; } irParaGrupo(grupoAntesDaExposicao); });
+  $('exVoltarBtn').addEventListener('click', () => {
+    if(exEditando){ exEditando = false; exPecaSel = null; if(exMapaConflito) recarregarMapa(); }
+    irParaGrupo(grupoAntesDaExposicao);
+  });
 
   $('etqRecarregarBtn').addEventListener('click', () => carregar(true));
   App.aoRecusarCarimbo(() => { if(db) carregar(false); });

@@ -226,6 +226,10 @@
       ? (pag.valorPago != null ? pag.valorPago : pag.valor)
       : ((pag.valorPago != null && pag.valor != null && pag.valorPago < pag.valor)
           ? pag.valorPago : pag.valor);
+    // Em centavos, como o juros logo abaixo: o valor vai para as colunas
+    // de valor do arquivo do contador, e 99,999 (sobra de conta com
+    // ponto flutuante na tela) nao e' dinheiro (auditoria de 30/12/2026).
+    if (typeof principal === 'number') principal = App.centavos(principal);
     var docs = [{ id: prefixo, doc: docDe(principal, catId, pag.historico) }];
     var juros = (!interno && pag.valorPago != null && pag.valor != null)
       ? App.centavos(pag.valorPago - pag.valor) : 0;

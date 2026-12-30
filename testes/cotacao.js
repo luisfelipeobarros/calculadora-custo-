@@ -555,5 +555,190 @@ eqRec('nota vinculada sem documento carregado nao vira "recebida"',
     /venda: precoVenda, prejuizoContabil: 0/.test(html), false);
 }
 
+// ============================================================
+// Auditoria de 30/12/2026 (index.html)
+// ============================================================
+{
+  const RN = require(path.join(raiz, 'radar-nucleo.js'));
+
+  // ── 1) Rebaixar o status na "Edição completa" vale ──
+  // R.mudarStatusItem poe em nfeRecusadas a nota que o item largou; a tela
+  // de edicao nao lia nem gravava o campo, e a sincronizacao seguinte
+  // casava a mesma nota de novo (o item voltava a "em transito").
+  const itemDaCotacaoParaSalvar = new Function(extrair('itemDaCotacaoParaSalvar') + '\nreturn itemDaCotacaoParaSalvar;')();
+  // A linha da tela a partir do item gravado: os mesmos campos que
+  // carregarCotacaoParaEdicao monta (a trava de origem abaixo garante que
+  // a funcao de verdade tambem le o nfeRecusadas).
+  const linhaDaTela = (it, posicao) => ({
+    origemIdx: posicao, codigo: it.codigo || '', produtoEsperado: it.produto || '',
+    quantidadeEsperada: it.quantidadeEsperada != null ? it.quantidadeEsperada : null, precoEsperado: null,
+    produtoRecebido: null, quantidadeRecebida: null, precoRecebido: it.precoRecebido != null ? it.precoRecebido : null,
+    codigoRecebido: it.codigoRecebido || '', status: it.status || 'negociacao', pedidoEm: it.pedidoEm || null,
+    faturadoEm: it.faturadoEm || null, recebidoEm: it.recebidoEm || null, chaveNfe: it.chaveNfe || null,
+    numeroNfe: it.numeroNfe || null, qtdNfe: it.qtdNfe != null ? it.qtdNfe : null, casadoPor: it.casadoPor || null,
+    notasNfe: it.notasNfe || null, parcial: it.parcial || null, precoNfe: it.precoNfe != null ? it.precoNfe : null,
+    nfeRecusadas: it.nfeRecusadas || null, flags: []
+  });
+  const notasNf = [{ chave: 'X', numero: '10', dataEmissao: '2026-12-10', nomeEmitente: 'CERAMICA ABC LTDA',
+    itens: [{ codigo: 'F1', ean: '789', descricao: 'PISO 60X60', qtd: 100, vUnit: 20 }] }];
+  const estadoNf = { X: { noSistema: false } };
+  let cot = { id: 'c1', fornecedor: 'Ceramica ABC', data: '2026-12-01', chavesNfe: [],
+    itens: [{ codigo: 'P1', produto: 'PISO 60X60', quantidadeEsperada: 100, precoRecebido: 20, codigoRecebido: 'F1', status: 'pedido', pedidoEm: '2026-12-01', flags: [] }] };
+  let sinc = RN.casarCotacaoComNotas(cot, notasNf, estadoNf, {}, '2026-12-30');
+  cot = Object.assign({}, cot, { itens: sinc.itens, chavesNfe: sinc.chavesNfe });
+  eqRec('cenario: a nota X casou e o item foi para "em transito"', [cot.itens[0].status, cot.itens[0].chaveNfe], ['transito', 'X']);
+
+  // Abre para editar, rebaixa para "pedido" (aplicarStatusNaLinha) e salva.
+  const linha = linhaDaTela(cot.itens[0], 0);
+  const baseEdicao = [itemDaCotacaoParaSalvar(linha)];
+  Object.assign(linha, RN.mudarStatusItem(linha, 'pedido', '2026-12-30'));
+  const gravado = RN.mesclarEdicao(baseEdicao, [itemDaCotacaoParaSalvar(linha)], [0], cot.itens);
+  eqRec('edicao completa: o item rebaixado vai ao banco com a nota em nfeRecusadas',
+    [gravado[0].status, gravado[0].chaveNfe, gravado[0].nfeRecusadas], ['pedido', null, ['X']]);
+  sinc = RN.casarCotacaoComNotas(Object.assign({}, cot, { itens: gravado }), notasNf, estadoNf, {}, '2026-12-30');
+  eqRec('a sincronizacao seguinte NAO recasa a nota recusada (o rebaixamento vale)',
+    [sinc.mudou, sinc.itens[0].status, sinc.itens[0].chaveNfe || null], [false, 'pedido', null]);
+
+  // Item que a pessoa NAO mexeu: a recusa gravada por outra tela depois
+  // de a edicao ser aberta continua valendo (vale o banco).
+  const linha2 = linhaDaTela(cot.itens[0], 0);
+  const frescoComRecusa = [Object.assign({}, cot.itens[0], { status: 'pedido', chaveNfe: null, nfeRecusadas: ['X'] })];
+  const gravado2 = RN.mesclarEdicao([itemDaCotacaoParaSalvar(linha2)], [itemDaCotacaoParaSalvar(linha2)], [0], frescoComRecusa);
+  eqRec('item nao mexido na tela: a recusa que surgiu no banco no meio nao e apagada',
+    [gravado2[0].status, gravado2[0].nfeRecusadas], ['pedido', ['X']]);
+  eqRec('linha sem recusa grava null (nunca undefined, que o Firestore rejeita)',
+    [itemDaCotacaoParaSalvar(linhaDaTela({ produto: 'A' }, 0)).nfeRecusadas, itemDaCotacaoParaSalvar(Object.assign(linhaDaTela({ produto: 'A' }, 0), { nfeRecusadas: [] })).nfeRecusadas], [null, null]);
+  eqRec('a tela de edicao le o nfeRecusadas do item e o carrega quando a correspondencia e refeita',
+    [/nfeRecusadas: it\.nfeRecusadas \|\| null,/.test(corpo('carregarCotacaoParaEdicao')),
+     /const CAMPOS_HERDADOS = \[[^\]]*'nfeRecusadas'\];/.test(ix)], [true, true]);
+
+  // ── 2) O Modo Lote acompanha a tabela da cotacao ──
+  // Remover item, trocar a correspondencia e digitar o "Preco Atual"
+  // refaziam so' o Modo Individual: o lote seguia com a lista velha (item
+  // removido era regravado em "Salvar todos"; a cotacao montada pelo
+  // Radar nunca saia do "Nenhum produto com preco reconhecido").
+  eqRec('Modo Lote: os tres handlers da tabela (remover, correspondencia, preco atual) redesenham o lote E o individual',
+    [/\{ renderListaLote\(\); sincronizarIndividual\(\); \}/.test(corpo('sincronizarProdutosDaCotacao')),
+     (ix.match(/renderResultadoCotacao\(\); renderSugestoesCotacao\(\); sincronizarProdutosDaCotacao\(\); \}\);/g) || []).length,
+     /renderSugestoesCotacao\(\); sincronizarIndividual\(\);/.test(ix)], [true, 3, false]);
+
+  // ── 3) Historico: as cotacoes lidas valem pela sessao ──
+  {
+    const emMemoria = (db, lidoDe, lidas, mudancas) => new Function('firestoreDb', 'historicoDocsDb', 'historicoMudancasLidas', 'historicoMudancas',
+      extrair('historicoEmMemoria') + '\nreturn historicoEmMemoria();')(db, lidoDe, lidas, mudancas);
+    const dbA = { nome: 'A' }, dbB = { nome: 'B' };
+    eqRec('Historico em memoria: mesmo banco e nenhuma cotacao nova -> reaproveita; banco trocado, cotacao nova, nada lido ou sem banco -> rele',
+      [emMemoria(dbA, dbA, 0, 0), emMemoria(dbA, dbB, 0, 0), emMemoria(dbA, dbA, 0, 1), emMemoria(dbA, null, -1, 0), emMemoria(null, null, 0, 0)],
+      [true, false, false, false, false]);
+    const ch = corpo('carregarHistorico'), bh = corpo('baixarHistorico');
+    eqRec('carregarHistorico(forcar): sem forcar reaproveita a memoria; o botao, o login e o Radar forcado relêem',
+      [/if\(!forcar && historicoEmMemoria\(\)\)\{ mostrarHistoricoLido\(\); return Promise\.resolve\(true\); \}/.test(ch),
+       /id="recarregarHistoricoBtn"/.test(html) && /\$\('recarregarHistoricoBtn'\)\.addEventListener\('click', \(\)=> carregarHistorico\(true\)\);/.test(ix),
+       /historicoDocsDb = null; if\(router\.atual\(\) === 'Painel'\) carregarPainel\(true\); if\(router\.atual\(\) === 'Historico'\) carregarHistorico\(true\);/.test(ix),
+       /\(!forcar && historicoEmMemoria\(\)\) \? Promise\.resolve\(true\) : carregarHistorico\(!!forcar\),/.test(ix),
+       /if\(radarCarregado && !forcar && historicoEmMemoria\(\)\)\{ calcularERenderRadar\(\);/.test(ix)],
+      [true, true, true, true, true]);
+    eqRec('baixarHistorico: banco e contador capturados antes da leitura; erro nao deixa a memoria marcada como boa',
+      [/const db = firestoreDb, mudancas = historicoMudancas; const snap = await App\.comAuth\(\(\)=> db\.collection\('cotacoes'\)/.test(bh),
+       /historicoDocsDb = db; historicoMudancasLidas = mudancas;/.test(bh), /\}catch\(e\)\{ console\.error\(e\); historicoDocsDb = null;/.test(bh)],
+      [true, true, true]);
+    eqRec('cotacao NOVA invalida a memoria do Historico (a edicao passa por gravarCotacao, que atualiza a memoria no lugar)',
+      /itens: itens\.map\(it => R\.mudarStatusItem\(it, it\.status, hoje\)\) \}\)\);[^;]*invalidarHistorico\(\);/.test(ix), true);
+  }
+
+  // ── 4) Radar: parametro mexido depois de carga que falhou ──
+  eqRec('Radar: mudar parametro so recalcula com a carga boa e a gravacao feita; erro de gravacao repoe os campos',
+    [/\.then\(gravou => \{[^}]*if\(gravou && radarCarregado\) calcularERenderRadar\(\); \}\);/.test(ix),
+     /\.catch\(e => \{ App\.toastErro\('Erro ao guardar os parâmetros', e\); mostrarParametrosRadar\(\); return false; \}\);/.test(corpo('gravarParametrosRadar')),
+     /\}\)\.then\(calcularERenderRadar\);/.test(ix)], [true, true, false]);
+
+  // ── 5) Importacao sem as colunas de dias zerado ──
+  eqRec('Radar: importacao avisa quando "Corrigir pela falta" esta marcado e o relatorio nao trouxe dias zerado (so com o false explicito)',
+    /const semDiasZerado = lido\.temDiasZerado === false && \$\('rdCorrigir'\)\.checked;/.test(ix) && /\(semDiasZerado \? '\\n\\n⚠ Este relatório NÃO trouxe as colunas de dias zerado/.test(ix), true);
+
+  // ── 6) Link do concorrente na tabela do lote ──
+  eqRec('pesquisa em lote: so vira link o endereco que safeUrl aceita (nada de <a href="">)',
+    [/const urlLoja = safeUrl\(r\.url\); const precoHtml = urlLoja \? '<a href="'\+escapeHtml\(urlLoja\)\+'"/.test(corpo('celulaLoteLoja')), /const precoHtml = r\.url/.test(ix)], [true, false]);
+
+  // ── 7) Resumo do Radar: nada de delete em config ──
+  // As regras proibem apagar em `config`; um delete no lote derrubava a
+  // importacao inteira quando a nova tinha menos partes que a anterior.
+  {
+    const partesSobrandoRadar = new Function(extrair('partesSobrandoRadar') + '\nreturn partesSobrandoRadar;')();
+    eqRec('partes que sobram da importacao anterior: so as de numero acima das novas',
+      [partesSobrandoRadar(2, 4), partesSobrandoRadar(4, 4), partesSobrandoRadar(5, 3), partesSobrandoRadar(1, 0)], [[3, 4], [], [], []]);
+    const g = corpo('gravarResumoRadar');
+    eqRec('gravarResumoRadar: a parte que sobrou e regravada vazia, no lote e no caminho em sequencia — nenhum delete',
+      [/\.delete\(/.test(g), /sobram\.forEach\(n => lote\.set\(parte\(n\), PARTE_VAZIA_RADAR\)\);/.test(g),
+       /for\(const n of sobram\)\{ await App\.comAuth\(\(\) => parte\(n\)\.set\(PARTE_VAZIA_RADAR\)\)/.test(g),
+       /const PARTE_VAZIA_RADAR = \{ json: '\{\}' \};/.test(ix)], [false, true, true, true]);
+    // A parte vazia tem o formato das outras e nao acrescenta produto.
+    const resumo = { produtos: { a: { n: 'A', v: 1, q: 2 }, b: { n: 'B', v: 3, q: 4 } }, qtd: 2, importadoEm: '2026-12-30', periodoDias: 60 };
+    const div = RN.dividirResumo(resumo);
+    eqRec('a parte vazia ({ json: "{}" }) tem o formato das partes e a leitura a ignora',
+      [Object.keys(div.partes[0]), RN.juntarResumo(div.meta, div.partes.concat([{ json: '{}' }])).produtos], [['json'], resumo.produtos]);
+  }
+
+  // ── 8) "Criar cotacao" tambem na aba Em falta ──
+  {
+    const itemCotavelRadar = new Function(extrair('itemCotavelRadar') + '\nreturn itemCotavelRadar;')();
+    eqRec('Radar: entra na cotacao o item com sugestao e sem a marca de "pedido feito"',
+      [itemCotavelRadar({ sugestao: 5, flags: {} }), itemCotavelRadar({ sugestao: 0, flags: {} }),
+       itemCotavelRadar({ sugestao: 5, flags: { pedidoFeito: true } }), itemCotavelRadar({ sugestao: 5 }), itemCotavelRadar(null)],
+      [true, false, false, true, false]);
+    const b = corpo('blocosRadar');
+    eqRec('Radar: o botao "Criar cotacao" existe em Comprar, Conferir e Em falta, so no fornecedor com item cotavel',
+      [/radarAba === 'comprar' \|\| radarAba === 'conferir' \|\| radarAba === 'emFalta'/.test(corpo('abaComCotacaoRadar')),
+       /abaComCotacao && \(daAba\.some\(itemCotavelRadar\) \|\| deFora\.length > 0\)/.test(b),
+       /v\.lista\.filter\(l => doForn\(l\) && itemCotavelRadar\(l\)\)/.test(ix)], [true, true, true]);
+  }
+
+  // ── Consulta de estoque: o que a busca acha fora da aba aberta ──
+  {
+    const separar = new Function('R', extrair('separarForaDaAba') + '\nreturn separarForaDaAba;')(RN);
+    const L = (codigo, nome, forn, flags) => ({ codigo: codigo, nome: nome, fornecedor: forn, ean: '', flags: flags || {}, sugestao: flags && flags.comprar ? 5 : 0, valorSugestao: 0, vendas: 0, coberturaDias: null });
+    const linhas = [L('1', 'PORC B GAUDI', 'ALMEIDA', { comprar: true }), L('2', 'PORC C GAUDI', 'ALMEIDA', {}),
+      L('3', 'PORC A GAUDI', 'ALMEIDA', { baixoGiro: true }), L('4', 'PISO X', 'OUTRO', { comprar: true }), L('5', 'ARGAMASSA', 'OUTRO', {})];
+    const cods = (a) => a.map(l => l.codigo);
+    const fechado = separar(linhas, 'comprar', ['gaudi'], false, 200);
+    eqRec('Radar: a busca conta o que achou fora da aba, mas so mostra quando pedem',
+      [cods(fechado.lista), cods(fechado.fora), fechado.mostrar, cods(fechado.visiveis)], [['1'], ['3', '2'], false, []]);
+    const aberto = separar(linhas, 'comprar', ['gaudi'], true, 200);
+    eqRec('Radar: "ver tambem" mostra os de fora da aba, em ordem de nome, sem repetir os da aba',
+      [aberto.mostrar, cods(aberto.visiveis)], [true, ['3', '2']]);
+    const vazia = separar(linhas, 'comprar', ['argamassa'], false, 200);
+    eqRec('Radar: aba vazia com a busca achando o produto em outra situacao mostra direto (consulta de estoque)',
+      [cods(vazia.lista), vazia.mostrar, cods(vazia.visiveis)], [[], true, ['5']]);
+    eqRec('Radar: sem busca, na aba Todos ou com termo vazio nao ha "fora da aba"',
+      [separar(linhas, 'comprar', [], true, 200).fora.length, separar(linhas, 'todos', ['gaudi'], true, 200).fora.length,
+       separar(linhas, 'comprar', ['', null], true, 200).fora.length], [0, 0, 0]);
+    eqRec('Radar: busca larga demais corta os de fora no limite',
+      [separar(linhas, 'baixoGiro', ['o'], true, 2).fora.length, separar(linhas, 'baixoGiro', ['o'], true, 2).visiveis.length], [4, 2]);
+    eqRec('Radar: o reforco digitado entra na cotacao do fornecedor e nao fica guardado depois',
+      [/reforcos = v\.visiveis\.filter\(l => doForn\(l\) && radarReforco\[l\.codigo\] > 0\)/.test(ix),
+       /reforcos\.forEach\(l => \{ delete radarReforco\[l\.codigo\]; \}\)/.test(ix)], [true, true]);
+  }
+
+  // ── 9) Catalogo do Etiquetas grande demais ──
+  {
+    const grande = new Function('LIMITE_CATALOGO_ETQ', extrair('catalogoEtqGrandeDemais') + '\nreturn catalogoEtqGrandeDemais;')(900000);
+    eqRec('catalogo do Etiquetas: acima de 900 mil caracteres nao e gravado (devolve o tamanho); ate o limite, ou sem texto, cabe',
+      [grande({ porCodigoJson: 'x'.repeat(900001) }), grande({ porCodigoJson: 'x'.repeat(900000) }), grande({}), grande(null)], [900001, 0, 0, 0]);
+    eqRec('a importacao confere o tamanho ANTES de gravar o catalogo',
+      /const LIMITE_CATALOGO_ETQ = 900000;/.test(ix) &&
+      /const tamanhoEtq = catalogoEtqGrandeDemais\(r\.doc\); if\(tamanhoEtq\)\{[^}]*\} else if\(r\.doc\.qtd\)\{ await App\.comAuth\(\(\) => exigirDb\(\)\.collection\('config'\)\.doc\(CATALOGO_ETQ\)\.set\(r\.doc\)\);/.test(ix), true);
+  }
+
+  // ── 10) Gravacao sem internet: avisa que ficou na fila ──
+  {
+    const aviso = (db, nav) => new Function('firestoreDb', 'navigator', extrair('avisoGravacaoNaFila') + '\nreturn avisoGravacaoNaFila("a cotação");')(db, nav);
+    eqRec('sem internet e com Firebase: avisa que a gravacao fica na fila; com internet, sem banco ou sem saber: nada',
+      [/^Sem internet: a cotação fica na fila/.test(aviso({}, { onLine: false })), aviso({}, { onLine: true }), aviso(null, { onLine: false }), aviso({}, {})],
+      [true, '', '', '']);
+    eqRec('o aviso aparece ao salvar cotacao NOVA e ficha de produto (a edicao de cotacao e transacao: falha na hora)',
+      [/if\(!cotacaoEditandoId\)\{ const naFila = avisoGravacaoNaFila\('a cotação'\);/.test(ix), /avisoGravacaoNaFila\('a ficha de "' \+ nome \+ '"'\)/.test(corpo('salvarProduto'))], [true, true]);
+  }
+}
+
 console.log(problemas ? '  >>> ' + problemas + ' PROBLEMA(S)' : '  >>> tudo certo');
 process.exitCode = problemas ? 1 : 0;

@@ -127,6 +127,14 @@
     });
     return { porCodigoJson: JSON.stringify(porCodigo), geradoEm: hoje || null, qtd: Object.keys(porCodigo).length };
   }
+  // O catalogo mora num documento so', e o Firestore recusa documento
+  // acima de 1 MiB com um erro generico. Acima de 900 mil caracteres a
+  // tela nao grava e explica (auditoria de 30/12/2026) — a folga cobre
+  // os acentos, que ocupam mais de um byte.
+  var LIMITE_CATALOGO_CHARS = 900000;
+  function catalogoCabe(doc) {
+    return !(doc && typeof doc.porCodigoJson === 'string' && doc.porCodigoJson.length > LIMITE_CATALOGO_CHARS);
+  }
   // documento -> indices de consulta.
   function expandirCatalogo(doc) {
     var porCodigo = mapaDoCatalogo(doc);
@@ -559,6 +567,21 @@
           String(a.produto || '').localeCompare(String(b.produto || ''), 'pt-BR');
       });
   }
+  // O mesmo produto duas vezes no saldao ATIVO viraria duas linhas com o
+  // mesmo estoque. Casa pelo codigo interno ou pelas barras; `ignorarId`
+  // e' o proprio registro (ao REABRIR um encerrado, que antes escapava
+  // desta conferencia). Devolve o registro repetido, ou null.
+  function saldaoRepetido(saldoes, dados, ignorarId) {
+    var cod = String((dados && dados.codigo) || '').trim();
+    var ean = String((dados && dados.ean) || '').replace(/\D/g, '');
+    if (!cod && !ean) return null;
+    var achados = saldoesAtivos(saldoes).filter(function (s) {
+      if (ignorarId != null && s.id === ignorarId) return false;
+      return (cod && String(s.codigo || '').trim() === cod) ||
+        (ean && String(s.ean || '').replace(/\D/g, '') === ean);
+    });
+    return achados[0] || null;
+  }
   // Estoque do saldao pelo catalogo: { inicial, atual, saiu, zerado, semDado }
   function estoqueDoSaldao(s, catalogo) {
     var p = produtoDoCatalogo(catalogo, s && s.codigo);
@@ -708,6 +731,7 @@
     vermelhasPendentes: vermelhasPendentes,
     LOCAIS_SALDAO: LOCAIS_SALDAO,
     saldoesAtivos: saldoesAtivos,
+    saldaoRepetido: saldaoRepetido,
     estoqueDoSaldao: estoqueDoSaldao,
     marcadosComSaldao: marcadosComSaldao,
     vermelhasPorLinha: vermelhasPorLinha,
@@ -715,6 +739,8 @@
     textoNotas: textoNotas,
     textoEmissao: textoEmissao,
     montarCatalogo: montarCatalogo,
+    LIMITE_CATALOGO_CHARS: LIMITE_CATALOGO_CHARS,
+    catalogoCabe: catalogoCabe,
     mapaDoCatalogo: mapaDoCatalogo,
     expandirCatalogo: expandirCatalogo,
     produtoDoCatalogo: produtoDoCatalogo,

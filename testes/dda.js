@@ -889,6 +889,30 @@ eq('nomes: vazio nunca confere', Dda.nomesCompativeis(null, 'SECURITIZADORA'), f
     [tipos(mesmo.linhas[0]), mesmo.baixaveis.length], [['bancoBaixouNosNao'], 1]);
 }
 
+// Auditoria de 30/12/2026 — colisao de NUMERO de nota entre fornecedores
+// com o valor dentro da tolerancia: o boleto "1234/1" da CERAMICA ALFA
+// caia na duplicata da nota 1234 da ARGAMASSA BETA (R$ 500,05 x 500,00)
+// e ia para o lote de baixa. Vencimento que nao confirma + cedente que
+// nao e' o emitente = fora do lote, com aviso.
+{
+  const base = [dup({ id: 'BETA_1', numeroNota: '1234', parcela: '1', valor: 500.05, vencimento: '2026-11-20', nomeEmitente: 'ARGAMASSA BETA SA', chaveAcesso: 'chave-ok' })];
+  const boleto = (o) => Dda.conferir([reg(Object.assign({ documento: '1234/1', beneficiario: 'CERAMICA ALFA LTDA', valorCentavos: 50000, vencimento: '2026-12-10', situacao: 'PAGO' }, o))], ctx(base));
+  const col = boleto({});
+  eq('nota de mesmo numero de OUTRO fornecedor, valor na tolerancia e vencimento diferente: casa, avisa e NAO entra no lote',
+    [col.linhas[0].casamento.duplicata.id, col.linhas[0].casamento.como, tipos(col.linhas[0]).includes('cedenteDiferenteForaDoLote'), col.baixaveis.length],
+    ['BETA_1', ['nota', 'valor', 'vencimento diferente'], true, 0]);
+  eq('o aviso e branco (informativo), nao vermelho',
+    col.linhas[0].problemas.filter(p => p.tipo === 'cedenteDiferenteForaDoLote')[0].gravidade, Dda.GRAVIDADE.BRANCO);
+  const proprio = boleto({ beneficiario: 'ARGAMASSA BETA' });
+  eq('mesmo caso com o cedente sendo o emitente (boleto prorrogado): sem o aviso, entra no lote como antes',
+    [tipos(proprio.linhas[0]).includes('cedenteDiferenteForaDoLote'), proprio.baixaveis.length], [false, 1]);
+  const fundo = boleto({ beneficiario: 'CSMJ SECURITIZADORA S.A.', vencimento: '2026-11-20' });
+  eq('cobrado por fundo com nota, valor E vencimento batendo: continua no lote (o vencimento confirma)',
+    [fundo.linhas[0].casamento.como, tipos(fundo.linhas[0]).includes('cedenteDiferenteForaDoLote'), fundo.baixaveis.length], [['nota', 'valor', 'vencimento'], false, 1]);
+  eq('boleto ainda a pagar: o aviso de lote nao aparece (nao ha baixa a oferecer)',
+    tipos(boleto({ situacao: 'A PAGAR' }).linhas[0]).includes('cedenteDiferenteForaDoLote'), false);
+}
+
 // Auditoria externa de 11/11/2026: vencimento do boleto posterior ao nosso.
 {
   const d = dup({ id: 'vp', numeroNota: '70', parcela: '1', valor: 100, vencimento: '2026-07-31', chaveAcesso: 'chave-ok' });

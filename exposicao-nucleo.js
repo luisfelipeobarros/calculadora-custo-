@@ -135,6 +135,67 @@
     pecas[chave] = { x: nova.x, y: nova.y, w: nova.w, h: nova.h, rot: nova.rot };
     return { pecas: pecas };
   }
+  // Puxador de tamanho (canto de baixo/direita da peca). A peca gira em
+  // torno do CENTRO: mudar so' w/h desloca o centro e, na peca girada, o
+  // canto oposto "andava" e o puxador fugia do dedo (auditoria de
+  // 30/12/2026). Aqui o arrasto { dx, dy } (unidades do mapa) e' levado
+  // para os eixos da peca, vira tamanho (grade e lado minimo de sempre),
+  // e a posicao e' recalculada para o canto oposto ficar PARADO — por
+  // isso x/y de peca girada podem sair da grade (duas casas).
+  // Sem giro, e' exatamente o ajustarPeca de antes.
+  function redimensionarPeca(override, chave, arrasto) {
+    var atual = pecaAtual(override, chave);
+    if (!atual) return override || { pecas: {} };
+    var a = arrasto || {}, dx = a.dx || 0, dy = a.dy || 0;
+    var rot = atual.rot || 0;
+    if (!rot) return ajustarPeca(override, chave, { dw: dx, dh: dy });
+    var r = rot * Math.PI / 180, cos = Math.cos(r), sin = Math.sin(r);
+    var w = Math.min(VIEWBOX.w, Math.max(MIN_LADO, arred(atual.w + dx * cos + dy * sin)));
+    var h = Math.min(VIEWBOX.h, Math.max(MIN_LADO, arred(atual.h - dx * sin + dy * cos)));
+    // Canto fixo (o de cima/esquerda da peca), ja' girado em torno do centro.
+    var cx = atual.x + atual.w / 2, cy = atual.y + atual.h / 2;
+    var fx = cx - (atual.w / 2) * cos + (atual.h / 2) * sin;
+    var fy = cy - (atual.w / 2) * sin - (atual.h / 2) * cos;
+    // Centro novo = canto fixo + metade do tamanho novo, girada.
+    var ncx = fx + (w / 2) * cos - (h / 2) * sin;
+    var ncy = fy + (w / 2) * sin + (h / 2) * cos;
+    var duas = function (v) { return Math.round(v * 100) / 100; };
+    var x = Math.min(Math.max(0, duas(ncx - w / 2)), VIEWBOX.w - w);
+    var y = Math.min(Math.max(0, duas(ncy - h / 2)), VIEWBOX.h - h);
+    var pecas = Object.assign({}, (override && override.pecas) || {});
+    pecas[chave] = { x: x, y: y, w: w, h: h, rot: rot };
+    return { pecas: pecas };
+  }
+  // Cantos de uma peca como aparecem no mapa (com o giro): o fixo do
+  // redimensionar (cima/esquerda) e o do puxador (baixo/direita).
+  function cantosDaPeca(p) {
+    var r = ((p && p.rot) || 0) * Math.PI / 180, cos = Math.cos(r), sin = Math.sin(r);
+    var cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+    var gira = function (u, v) { return { x: cx + u * cos - v * sin, y: cy + u * sin + v * cos }; };
+    return { fixo: gira(-p.w / 2, -p.h / 2), puxador: gira(p.w / 2, p.h / 2) };
+  }
+
+  // ---- Mapa editado por dois aparelhos ----
+  // config/exposicaoMapa e' regravado INTEIRO a cada ajuste. A "marca"
+  // diz qual versao do documento este aparelho conhece: a gravacao (em
+  // transacao) so' passa se a do servidor ainda for a mesma — senao
+  // outro aparelho mexeu no mapa e gravar por cima apagaria o trabalho
+  // dele. `versao` sobe 1 a cada gravacao; documento antigo (sem
+  // versao) e' reconhecido pela hora da ultima gravacao.
+  function versaoDoMapa(doc) {
+    var v = Number(doc && doc.versao);
+    return isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  }
+  function marcaDoMapa(doc) {
+    if (!doc) return 'novo';
+    var v = versaoDoMapa(doc);
+    if (v) return 'v' + v;
+    var t = doc.atualizadoEm, ms = 0;
+    if (t && typeof t.toMillis === 'function') ms = t.toMillis();
+    else if (t && t.seconds != null) ms = Number(t.seconds) * 1000 + Math.round(Number(t.nanoseconds || 0) / 1e6);
+    return 't' + ms;
+  }
+
   function restaurarPeca(override, chave) {
     var pecas = Object.assign({}, (override && override.pecas) || {});
     delete pecas[chave];
@@ -342,7 +403,8 @@
     ids: ids, ordenarIds: ordenarIds, familiaDe: familiaDe, svgMapa: svgMapa,
     chaveProduto: chaveProduto, produtoDoTexto: produtoDoTexto, sugestoes: sugestoes, ordenarProdutos: ordenarProdutos, adicionar: adicionar, remover: remover,
     ondeEsta: ondeEsta, textoOnde: textoOnde, buscar: buscar, contagem: contagem, estoqueDe: estoqueDe,
-    GRADE: GRADE, chavesPecas: chavesPecas, comLayout: comLayout, pecaAtual: pecaAtual, ajustarPeca: ajustarPeca, restaurarPeca: restaurarPeca, pecasEditadas: pecasEditadas
+    GRADE: GRADE, chavesPecas: chavesPecas, comLayout: comLayout, pecaAtual: pecaAtual, ajustarPeca: ajustarPeca, restaurarPeca: restaurarPeca, pecasEditadas: pecasEditadas,
+    redimensionarPeca: redimensionarPeca, cantosDaPeca: cantosDaPeca, versaoDoMapa: versaoDoMapa, marcaDoMapa: marcaDoMapa
   };
   global.ExposicaoNucleo = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

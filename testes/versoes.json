@@ -4,12 +4,12 @@
     "hash": "0b487952f9d26585"
   },
   "app-shared.js": {
-    "v": 34,
-    "hash": "6d4a2861c6d877c9"
+    "v": 35,
+    "hash": "782a5c8661ced8d1"
   },
   "assistencias-nucleo.js": {
-    "v": 8,
-    "hash": "ace29bdba784c859"
+    "v": 9,
+    "hash": "8cd740f801090c50"
   },
   "calculo-nucleo.js": {
     "v": 10,
@@ -20,28 +20,28 @@
     "hash": "73a3303c997f2d21"
   },
   "custos-nucleo.js": {
-    "v": 5,
-    "hash": "4a23597ec43ee027"
+    "v": 6,
+    "hash": "58d45ed7f1a4a195"
   },
   "dda-nucleo.js": {
-    "v": 8,
-    "hash": "7c6a1fb523ff8d88"
+    "v": 9,
+    "hash": "ba85bf1cc257c50c"
   },
   "etiquetas-nucleo.js": {
-    "v": 15,
-    "hash": "ee78e7092329a88e"
+    "v": 16,
+    "hash": "d4d187468f446aa3"
   },
   "exposicao-nucleo.js": {
-    "v": 4,
-    "hash": "7dcee00ae6a10716"
+    "v": 5,
+    "hash": "90d70c1a765725f8"
   },
   "fiscal-nucleo.js": {
     "v": 5,
     "hash": "a028a79e3108628a"
   },
   "lancamentos-nucleo.js": {
-    "v": 7,
-    "hash": "422514cfaf86c043"
+    "v": 8,
+    "hash": "c1ef6fcb9c323fe6"
   },
   "pagamentos-nucleo.js": {
     "v": 1,
@@ -52,8 +52,8 @@
     "hash": "371eb5374cdfe048"
   },
   "radar-nucleo.js": {
-    "v": 13,
-    "hash": "42695b702bdee560"
+    "v": 14,
+    "hash": "eb72fc21bee89173"
   },
   "simulador-nucleo.js": {
     "v": 7,

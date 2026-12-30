@@ -251,6 +251,16 @@ const categoriasPag = {
   eq('interno pago a menos: idem, vale o que saiu do banco',
     [menos.length, menos[0].doc.valor], [1, 9000]);
 }
+{
+  // Auditoria de 30/12/2026: o principal sai em CENTAVOS (so' o juros era arredondado).
+  const pg = (o) => L.lancamentosDePagamento(Object.assign({ data: '2026-09-05', bancoId: 'bradesco', historico: 'PAGTO' }, o), mapa, bancosPag, categoriasPag);
+  eq('principal com 3 casas vira 2: interno 130,555 -> 130,56; fornecedor pago 99,999 de 100 -> 100; divida 1000,004 -> 1000',
+    [pg({ tipo: 'interno', id: 'A', valor: 100, valorPago: 130.555, categoriaInterna: 'folha' })[0].doc.valor,
+     pg({ tipo: 'fornecedor', id: 'B', valor: 100, valorPago: 99.999 }).map(d => d.doc.valor),
+     pg({ tipo: 'fornecedor', id: 'C', valor: 1000.004, valorPago: 1000.004 })[0].doc.valor],
+    [130.56, [100], 1000]);
+  eq('valor ausente continua ausente (nao vira zero)', pg({ tipo: 'interno', id: 'D', categoriaInterna: 'folha' })[0].doc.valor, undefined);
+}
 
 // As categorias internas espelhadas aqui TEM que existir no
 // controle-notas.html — se uma categoria mudar la', este teste grita.
@@ -401,7 +411,9 @@ const assincronos = [];
     [/confirmarMesExportadoLc\(\[doc\.mes, originalLc && originalLc\.mes\], 'Gravar'\)/.test(extrair('salvarLancamento')),
      /const exportadoLc = mesExportadoLc\(l\.mes\);/.test(html),
      /avisoDeMesExportado\(itens, paresAvulsos\)/.test(extrair('gravarPagamentos')),
-     /if\(avisoExportado\) App\.toast\(avisoExportado, 'info'\);/.test(extrair('gravarPagamentos'))], [true, true, true, true]);
+     // O aviso fica ATE' SER FECHADO (era um toast de 5 s, que sumia junto com o "Pago").
+     /if\(avisoExportado\) avisarMesExportado\(avisoExportado\);/.test(extrair('gravarPagamentos')) &&
+       /App\.toast\(texto, 'info', 0\)/.test(extrair('avisarMesExportado'))], [true, true, true, true]);
   {
     // A propria funcao do aviso, com um mes exportado em memoria.
     const aviso = new Function('duplicatas', 'pgtoInternoPorId', 'mesExportadoLc', 'rotuloMesLc',

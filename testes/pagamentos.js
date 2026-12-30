@@ -493,7 +493,8 @@ eq('a mensagem do lote nao manda mais "repetir" o que o filtro de ja-pagos imped
 eq('Pagamentos acusa recorrente pago sem sucessor e oferece criar',
   /id="avisoRecorrentes"/.test(html) && /renderAvisoRecorrentes\(\);/.test(extrair('renderPagamentos')) &&
   /SimuladorNucleo\.recorrentesSemSucessor\(pagamentosInternos,/.test(extrair('recorrentesInterrompidos')) &&
-  /'#btnCriarProximas'[\s\S]{0,700}criarProximoRecorrente\(p\)/.test(html), true);
+  /criarProximoRecorrente\(p\)/.test(extrair('criarProximasDe')) &&
+  /'#btnCriarProximas'[\s\S]{0,1600}criarProximasDe\(/.test(html), true);
 eq('  ...sem acusar o que ainda esta sendo criado', /return !aguardandoSucessor\[p\.id\];/.test(extrair('recorrentesInterrompidos')), true);
 
 // 3) Trava de pagamento com aviso (antes o clique morria calado).
@@ -643,6 +644,281 @@ eq('pdf.js: getDocument com isEvalSupported:false',
     [['dup_A', '2.1.1.1.0001', '1.1.1.2.0001'], ['jurosdup_A', '4.2.4.1.0002', '1.1.1.2.0001'], ['int_F', '2.1.4.1.0001', '1.1.1.2.0001']]);
   eqJ('mapa de contas: o que continua sem conta e CONTADO (categoria sem mapa, pagamento sem banco); manual e ja resolvido ficam de fora',
     r.restantes, 2);
+}
+
+// ── Auditoria de 30/12/2026 ──────────────────────────────────
+// Sete achados da leitura completa da tela + duas melhorias. Onde da',
+// o teste roda o codigo DA PAGINA contra objetos de mentira.
+{
+  const eqJ = (t, a, b) => eq(t, JSON.stringify(a), JSON.stringify(b));
+  const { criarElemento } = require('./dom-falso.js');
+  const Lanc = require('../lancamentos-nucleo.js');
+  const espera = (ms) => new Promise(r => setTimeout(r, ms || 25));
+
+  // 1) Previsao de entrega digitada pelo teclado: o campo de data
+  //    dispara `change` a cada valor completo, e o ano passa por 0002,
+  //    0020, 0202 antes de chegar em 2026. Gravava "0002-..." no primeiro.
+  {
+    const previsaoPlausivel = new Function(extrair('previsaoPlausivel') + '\nreturn previsaoPlausivel;')();
+    const casos = [['2026-11-20', true], ['2020-01-01', true], ['2099-12-31', true], ['0002-11-20', false], ['0202-11-20', false],
+                   ['2019-12-31', false], ['20266-01-01', false], ['', false], [null, false], ['20/11/2026', false]];
+    eqJ('previsaoPlausivel (copia da Calculadora): so data aaaa-mm-dd com ano de 2020 a 2099',
+      casos.filter(c => previsaoPlausivel(c[0]) !== c[1]).map(c => c[0]), []);
+
+    // Os dois ouvintes da tela (change e focusout), como estao na pagina.
+    const ini = html.indexOf("App.delegar($('tabelaImportar'), 'change', '[data-previsao]'");
+    const fim = html.indexOf("// Disponivel para retirada: so' aponta o estado");
+    const ouvintes = {}, gravacoes = [], toasts = [];
+    new Function('App', '$', 'notasPorChave', 'atualizarNota', 'previsaoPlausivel', 'avisoPrevisao', 'hojeISO', 'document', 'CSS',
+      html.slice(ini, fim))(
+      { delegar: (c, ev, sel, fn) => { ouvintes[ev] = fn; }, toast: (msg) => toasts.push(msg), toastErro: (msg) => toasts.push('ERRO ' + msg) },
+      () => ({}), { K: { previsaoEntrega: '2026-11-05' }, VELHA: { previsaoEntrega: '0002-01-01' } },
+      (chave, campos) => { gravacoes.push([chave, campos.previsaoEntrega]); return Promise.resolve(); },
+      previsaoPlausivel, () => '', () => '2026-12-30', { querySelector: () => null }, { escape: (s) => s });
+    const campo = (valor, chave) => ({ dataset: { previsao: chave || 'K' }, value: valor, disabled: false, isConnected: true, closest: () => null });
+
+    const meio = campo('0002-11-20');
+    ouvintes.change(meio);
+    eqJ('previsao: ano ainda sendo digitado (0002) NAO grava e NAO trava o campo', [gravacoes.length, meio.disabled], [0, false]);
+    const inteira = campo('2026-11-20');
+    ouvintes.change(inteira);
+    eqJ('previsao: data inteira grava na hora (e trava o campo enquanto grava)', [gravacoes, inteira.disabled], [[['K', '2026-11-20']], true]);
+    ouvintes.change(campo(''));
+    eqJ('previsao: campo limpo grava null', gravacoes[1], ['K', null]);
+
+    const largado = campo('0202-11-20');
+    ouvintes.focusout(largado);
+    eqJ('previsao: sair do campo com a data pela metade devolve o valor do banco e avisa',
+      [largado.value, toasts.length, /incompleta/.test(toasts[0] || '')], ['2026-11-05', 1, true]);
+    ouvintes.focusout(campo('2026-11-21'));
+    ouvintes.focusout(Object.assign(campo('0202-11-20'), { disabled: true }));
+    ouvintes.focusout(campo('0002-01-01', 'VELHA'));
+    eq('  ...e fica calado com data inteira, campo gravando ou data ruim que ja estava no banco', toasts.length, 1);
+    assincronos.push(espera());
+  }
+
+  // 2 e 3) F5 / link direto em Custos e em Vendas: a tela nasce antes do
+  //        banco e do login, e ninguem a redesenhava depois.
+  {
+    eqJ('a entrada, terminando (com banco ou com erro), redesenha Custos e Vendas — e a guarda de iniciar() continua liberada no fim',
+      [/carregarFornOcultos\(\);\s*aoResolverEntrada\(\);\s*\}\)\.catch\(function\(e\)\{[\s\S]{0,300}aoResolverEntrada\(\);\s*\}\)\.then\(function\(\)\{ iniciando = false; \}\);/.test(extrair('iniciar')),
+       /entradaResolvida = true;/.test(extrair('aoResolverEntrada')),
+       /if\(tela === 'Custos'\) entrarCustos\(\);\s*else if\(tela === 'Vendas'\) renderVendas\(\);/.test(extrair('aoResolverEntrada')),
+       /try\{/.test(extrair('aoResolverEntrada'))], [true, true, true, true]);
+
+    let buscas = 0, leituras = 0;
+    const tela = new Function('fetch', 'router', '$', 'App', 'URL_GVIZ_VENDAS', 'linhasVendasDaResposta', 'parseGvizTexto', 'db',
+      'var vendasLinhas = null, vendasErro = null, buscandoVendas = false, vendasOrigem = null, entradaResolvida = false;\n' +
+      'function renderVendas(){}\n' + extrair('carregarVendas') +
+      '\nreturn { carregar: carregarVendas, entrou: function(){ entradaResolvida = true; },' +
+      ' ver: function(){ return [vendasLinhas && vendasLinhas.length, vendasOrigem && vendasOrigem.fonte, vendasErro]; } };'
+    )(() => { buscas++; return Promise.reject(new Error('planilha privada')); }, { atual: () => 'Vendas' }, () => ({}),
+      { erroDe: (e) => e.message, lerVendas: () => { leituras++; return Promise.resolve({ linhas: [{ ano: 2026, mes: 12 }], descartadas: 0, atualizadoEm: 1 }); } },
+      'url', null, null, {});
+    tela.carregar(false);
+    assincronos.push(espera().then(() => {
+      eqJ('vendas: antes de a entrada terminar NADA e lido (nem a planilha, nem o banco)', [buscas, leituras, tela.ver()], [0, 0, [null, null, null]]);
+      tela.entrou();
+      tela.carregar(false);
+      return espera();
+    }).then(() => {
+      eqJ('  ...e depois dela vem do banco, sem tocar na planilha', [buscas, leituras, tela.ver()], [0, 1, [1, 'banco', null]]);
+    }));
+  }
+
+  // 4) Pagar sem reconferir: o dialogo fica aberto o tempo que a pessoa
+  //    quiser, e outro computador paga o mesmo item nesse intervalo.
+  {
+    const motivo = new Function('fmtData', extrair('motivoParaNaoPagar') + '\nreturn motivoParaNaoPagar;')(App.fmtData);
+    eqJ('reconferencia: em aberto pode pagar; pago em outro computador e sumido NAO (com o motivo)',
+      [motivo({ id: 'a', pago: false }), /pago em outro computador[\s\S]*20\/12\/2026[\s\S]*Nada foi gravado/.test(motivo({ pago: true, dataPagamento: '2026-12-20' }) || ''),
+       /saiu da lista[\s\S]*Nada foi gravado/.test(motivo(null) || '')], [null, true, true]);
+    eqJ('pagamento individual (duplicata e interno) reconfere DEPOIS do dialogo e ANTES de gravar',
+      [/motivoParaNaoPagar\(duplicatas\.find\(function\(x\)\{ return x\.id === id; \}\) \|\| null\);\s*if\(motivo\)\{ App\.toast\(motivo, 'info', 0\); return; \}[\s\S]{0,900}return gravarPagamentos\(\[\{ colecao: 'duplicatas', id: id,/.test(html),
+       /motivoParaNaoPagar\(pgtoInternoPorId\(id\)\);\s*if\(motivo\)\{ App\.toast\(motivo, 'info', 0\); return; \}[\s\S]{0,900}return gravarPagamentos\(\[\{ colecao: 'pagamentosInternos', id: id,/.test(html)], [true, true]);
+
+    // O botao "Marcar como pagas" DA PAGINA, com o dialogo de mentira
+    // mexendo na lista enquanto esta' "aberto".
+    const iniLote = html.indexOf("$('selPagarBtn').addEventListener('click', function(){");
+    const fimLote = html.indexOf('  // Prorrogar vencimento');
+    function lote(enquantoODialogoEstaAberto){
+      const toasts = [], chamadas = [], els = {};
+      const itens = new Map([
+        ['a', { id: 'a', _tipo: 'fornecedor', descricao: 'CERAMICA X', numeroNota: '10', valor: 100, pago: false }],
+        ['b', { id: 'b', _tipo: 'fornecedor', descricao: 'CERAMICA Y', numeroNota: '11', valor: 200, pago: false }]]);
+      const tela = new Function('$', 'App', 'pagPorId', 'contabilDoPagamento', 'pedirPagamento', 'gravarSelecionados', 'sugestoesObs',
+        'LancamentosNucleo', 'fmtData', 'brl', 'pgtoInternoPorId', 'criarProximoRecorrente', 'atualizarBarraSelecao', 'agendarRender',
+        'var pagandoId = null, gravandoLote = false, selecionados = { a: true, b: true }, aguardandoSucessor = {};\n' +
+        extrair('pagamentoOcupado') + '\n' + extrair('somaSelecionada') + '\n' + html.slice(iniLote, fimLote) +
+        '\nreturn { trava: function(){ return pagandoId; } };'
+      )((id) => els[id] || (els[id] = criarElemento('button', id)),
+        { toast: (msg) => toasts.push(msg), toastErro: (msg, e) => toasts.push('ERRO ' + msg + ' ' + (e && e.stack || e)), centavos: App.centavos },
+        itens, () => Promise.resolve({ bancos: {}, categorias: {}, mapa: {} }),
+        () => { enquantoODialogoEstaAberto(itens); return Promise.resolve({ data: '2026-12-30', bancoId: 'b1', valorPago: null, obs: null }); },
+        (ids, btn, verbo, camposDe) => { chamadas.push({ ids: ids, camposDe: camposDe }); return { gravadas: ids.length, promessa: Promise.resolve() }; },
+        () => [], Lanc, App.fmtData, App.brl, () => null, () => Promise.resolve({ motivo: 'ultima' }), () => {}, () => {});
+      els.selPagarBtn.disparar('click');
+      return espera().then(() => ({ toasts, chamadas, trava: tela.trava(), itens }));
+    }
+    assincronos.push(lote((itens) => { itens.get('b').pago = true; }).then(r => {
+      eqJ('lote: item PAGO em outro computador com o dialogo aberto -> nada e gravado, aviso com a contagem, trava liberada',
+        [r.chamadas.length, /1 de 2 item\(ns\) do lote foi pago ou saiu[\s\S]*NADA foi gravado/.test(r.toasts.join(' | ')), r.trava], [0, true, null]);
+    }));
+    assincronos.push(lote((itens) => { itens.delete('b'); }).then(r => {
+      eqJ('lote: item que SAIU da lista com o dialogo aberto -> tambem nao grava', [r.chamadas.length, r.toasts.length, r.trava], [0, 1, null]);
+    }));
+    assincronos.push(lote(() => {}).then(r => {
+      const camposDe = r.chamadas[0] && r.chamadas[0].camposDe;
+      const c = camposDe(r.itens.get('a'), 'a');
+      eqJ('lote: sem mudanca, grava os dois — duplicata paga com o lancamento no mesmo item, trava liberada',
+        [r.chamadas.length, r.chamadas[0].ids, c.colecao, c.dados.pago, c.dados.pagoEmLote, c.dados.valorPago, c.pares[0].id, r.trava],
+        [1, ['a', 'b'], 'duplicatas', true, true, 100, 'dup_a', null]);
+      eqJ('lote: a montagem de cada item pula o ja pago e o desconhecido (a mesma guarda do prorrogar)',
+        [camposDe(Object.assign({}, r.itens.get('a'), { pago: true }), 'a'), camposDe(undefined, 'z')], [null, null]);
+      eq('  ...e diz quantos ficaram de fora na mensagem final', /foraDoLote \+ ' item\(ns\) ficaram de fora/.test(html), true);
+    }));
+  }
+
+  // 5 e 9) Mês ja' exportado para o contador: avisado ANTES de confirmar
+  //        (selo no dialogo) e, depois de gravado, num aviso que fica.
+  {
+    const exportado = (mes) => (mes === '2026-11' ? { em: '2026-12-03' } : null);
+    const selo = new Function('mesExportadoLc', 'rotuloMesLc', 'App', extrair('seloMesExportado') + '\nreturn seloMesExportado;')(
+      exportado, (mes) => mes.substring(5, 7) + '/' + mes.substring(0, 4), App);
+    eqJ('selo de mês exportado: so fala do mês exportado, uma vez, com o texto de pagar ou de desfazer',
+      [selo(['2026-12-30', null, ''], false), /^⚠ 11\/2026 já foi exportado para o contador em 03\/12\/2026: o lançamento deste pagamento NÃO está/.test(selo(['2026-11-28', '2026-11-05', '2026-12-01'], false)),
+       /CONTINUA no arquivo/.test(selo(['2026-11-28'], true))], ['', true, true]);
+    eqJ('desfazer mostra o selo (mês do pagamento e do juros de lote apagado junto) antes de confirmar',
+      [/seloMesExportado\(\[dataPagamento\]\.concat\(apagar\.map\(/.test(extrair('confirmarDesfazer')),
+       /'dup_' \+ id, d\.pagoEmLote === true, d\.dataPagamento\)/.test(html), /'int_' \+ id, true, pgto\.dataPagamento\)/.test(html)], [true, true, true]);
+    eq('a baixa pelo DDA, com a data em branco, entrega ao dialogo as datas de cada boleto',
+      /datasSemEscolha: itens\.map\(function\(l\)\{ return dataDaBaixaDda\(l, null, hojeBaixa\); \}\)/.test(extrair('baixarPelaDda')), true);
+
+    const abertos = [];
+    const avisar = new Function('App', 'var toastMesExportado = null;\n' + extrair('avisarMesExportado') + '\nreturn avisarMesExportado;')(
+      { toast: (texto, tipo, segundos) => { const el = { parentNode: {}, texto, tipo, segundos }; abertos.push(el); return el; } });
+    avisar('mês X'); avisar('mês X');
+    eqJ('aviso de mês exportado: fica ate ser fechado (0 segundos) e o mesmo texto, ainda aberto, nao empilha',
+      [abertos.length, abertos[0].tipo, abertos[0].segundos], [1, 'info', 0]);
+    abertos[0].parentNode = null; // a pessoa fechou
+    avisar('mês X'); avisar('mês Y');
+    eq('  ...fechado, ou com outro texto, avisa de novo', abertos.length, 3);
+  }
+
+  // 8) Valor pago muito diferente do devido: confirmacao propria.
+  {
+    const dif = new Function(extrair('diferencaGrandeNoPagamento') + '\nreturn diferencaGrandeNoPagamento;')();
+    eqJ('diferenca grande: ate 10% (inclusive) passa direto, para cima e para baixo; sem base ou sem valor nao compara',
+      [dif(1500, 1500), dif(1650, 1500), dif(1350, 1500), dif(36.66, 33.33), dif(100, 0), dif(null, 1500), dif(1500, null)],
+      [null, null, null, null, null, null, null]);
+    eqJ('diferenca grande: acima de 10% devolve a diferenca, o sentido e o percentual (em centavos, sem float)',
+      [dif(15000, 1500), dif(150, 1500), dif(1650.01, 1500).diferenca, dif(1349.99, 1500).paraMais, dif(36.67, 33.33).diferenca],
+      [{ diferenca: 13500, paraMais: true, pct: 900 }, { diferenca: 1350, paraMais: false, pct: 90 }, 150.01, false, 3.34]);
+
+    // O dialogo DA PAGINA, num DOM de mentira: digita, clica em confirmar.
+    function dialogo(opcoes, digitado, respostaDaConfirmacao, data){
+      const criados = [], confirmacoes = [];
+      const pedir = new Function('App', 'document', 'hojeISO', 'escapeHtml', 'brl', 'localStorage', 'mesExportadoLc', 'rotuloMesLc',
+        extrair('seloMesExportado') + '\n' + extrair('diferencaGrandeNoPagamento') + '\n' + extrair('pedirPagamento') + '\nreturn pedirPagamento;'
+      )({ abrirModal: (construir) => new Promise(res => construir(criarElemento('div'), res)),
+          confirmar: (o) => { confirmacoes.push(o); return Promise.resolve(respostaDaConfirmacao); },
+          parseDinheiroBR: App.parseDinheiroBR, centavos: App.centavos, fmtData: App.fmtData },
+        { createElement: (tag) => { const el = criarElemento(tag); criados.push(el); return el; } },
+        () => '2026-12-30', App.escapeHtml, App.brl, { getItem: () => null, setItem(){} },
+        (mes) => (mes === '2026-11' ? { em: '2026-12-03' } : null), (mes) => mes.substring(5, 7) + '/' + mes.substring(0, 4));
+      let fechou = false, resposta;
+      pedir(Object.assign({ bancos: {} }, opcoes)).then(v => { fechou = true; resposta = v; });
+      const campoData = criados.find(el => el.type === 'date');
+      const campoValor = criados.find(el => el.inputMode === 'decimal');
+      const selo = criados.find(el => el.attr_role === 'status');
+      const seloAntes = selo.textContent;
+      if(data){ campoData.value = data; campoData.disparar('change'); }
+      if(digitado != null) campoValor.value = digitado;
+      // (o titulo do dialogo tem o mesmo texto do botao — por isso a tag)
+      criados.find(el => el.tagName === 'BUTTON' && el.textContent === (opcoes.confirmar || 'Confirmar pagamento')).disparar('click');
+      return espera().then(() => ({ fechou, resposta, confirmacoes, seloAntes, selo: selo.textContent }));
+    }
+    assincronos.push(dialogo({ valorBase: 1500 }, '15.000,00', false).then(r => {
+      const msg = (r.confirmacoes[0] || {}).mensagem || '';
+      eqJ('boleto de 1.500 com 15.000 digitado: pergunta antes, mostrando os dois valores, a diferenca e o sentido',
+        [r.confirmacoes.length, msg.includes(App.brl(15000)), msg.includes(App.brl(1500)), msg.includes(App.brl(13500)), /a MAIS \(900% do devido\)/.test(msg)],
+        [1, true, true, true, true]);
+      eq('  ..."Corrigir o valor": o dialogo do pagamento continua aberto e nada e devolvido para gravar', r.fechou, false);
+    }));
+    assincronos.push(dialogo({ valorBase: 1500 }, '15.000,00', true).then(r => {
+      eqJ('  ...confirmando, o valor digitado segue para a gravacao', [r.fechou, r.resposta && r.resposta.valorPago, r.resposta && r.resposta.data], [true, 15000, '2026-12-30']);
+    }));
+    assincronos.push(dialogo({ valorBase: 1500 }, '150,00', false).then(r => {
+      eqJ('um zero a MENOS (150 num boleto de 1.500) tambem pergunta', [r.confirmacoes.length, /a MENOS \(90% do devido\)/.test((r.confirmacoes[0] || {}).mensagem || ''), r.fechou], [1, true, false]);
+    }));
+    assincronos.push(dialogo({ valorBase: 1500 }, '1.600,00', false).then(r => {
+      eqJ('juros normais (1.600 num boleto de 1.500) passam direto, sem pergunta', [r.confirmacoes.length, r.fechou, r.resposta && r.resposta.valorPago], [0, true, 1600]);
+    }));
+    assincronos.push(dialogo({ valorBase: 300, valorOpcional: true, confirmar: 'Marcar como pagas' }, '', false).then(r => {
+      eqJ('lote sem total digitado: nada a comparar', [r.confirmacoes.length, r.fechou, r.resposta && r.resposta.valorPago], [0, true, null]);
+    }));
+    assincronos.push(dialogo({ valorBase: 300, valorOpcional: true, confirmar: 'Marcar como pagas' }, '400,00', false).then(r => {
+      eqJ('lote com total 33% acima da soma: pergunta antes de virar juros do lote', [r.confirmacoes.length, r.fechou], [1, false]);
+    }));
+    assincronos.push(dialogo({ valorBase: 1500 }, null, false, '2026-11-28').then(r => {
+      eqJ('dialogo: a data de hoje (mês aberto) nao tem selo; trocar para um mês ja exportado faz o selo aparecer ANTES de confirmar',
+        [r.seloAntes, /^⚠ 11\/2026 já foi exportado/.test(r.selo), r.fechou, r.resposta && r.resposta.data], ['', true, true, '2026-11-28']);
+    }));
+  }
+
+  // 6) "Criar próximas parcelas": um "criar" por item; todas, so' com
+  //    confirmacao que lista os nomes.
+  {
+    const el = criarElemento('div', 'avisoRecorrentes');
+    const toasts = [], criadosPara = [];
+    const interrompidos = [{ id: 'alug', descricao: 'Aluguel', valor: 900 }, { id: 'cons', descricao: 'Consórcio <b>', valor: 500 }];
+    const registrados = []; // o console.error da falha, para nao sujar a saida do teste
+    const tela = new Function('$', 'App', 'escapeHtml', 'fmtData', 'recorrentesInterrompidos', 'calcularProximoVencimento', 'criarProximoRecorrente', 'console',
+      'var criandoProximas = false;\n' + extrair('renderAvisoRecorrentes') + '\n' + extrair('criarProximasDe') +
+      '\nreturn { desenhar: renderAvisoRecorrentes, criar: criarProximasDe, travado: function(){ return criandoProximas; } };'
+    )(() => el, { toast: (msg, tipo) => toasts.push([msg, tipo]) }, App.escapeHtml, App.fmtData, () => interrompidos, () => '2027-01-10',
+      (p) => { criadosPara.push(p.id); if(p.id === 'cons') throw new Error('quebrou na montagem'); return Promise.resolve({ motivo: 'criado', vencimento: '2027-01-10' }); },
+      { error: function(){ registrados.push(arguments[0]); } });
+    tela.desenhar();
+    eqJ('aviso de recorrentes: cada item tem o seu "criar" e o seu "não repete mais"; o "criar todas" continua la',
+      [(el.innerHTML.match(/data-criar-rec="/g) || []).length, (el.innerHTML.match(/data-encerrar-rec="/g) || []).length,
+       /data-criar-rec="alug"/.test(el.innerHTML), /id="btnCriarProximas"/.test(el.innerHTML), /<b>/.test(el.innerHTML)], [2, 2, true, true, false]);
+    eqJ('"criar" de um item cria SO o dele; "criar todas" pede confirmacao listando os nomes antes',
+      [/'\[data-criar-rec\]'[\s\S]{0,200}criarProximasDe\(recorrentesInterrompidos\(\)\.filter\(function\(p\)\{ return p\.id === id; \}\)\);/.test(html),
+       /'#btnCriarProximas'[\s\S]{0,300}App\.confirmar\(\{[\s\S]{0,400}lista\.map\(function\(p\)\{[\s\S]{0,900}if\(!ok\) return;[\s\S]{0,400}criarProximasDe\(/.test(html)], [true, true]);
+    tela.criar(interrompidos);
+    assincronos.push(espera().then(() => {
+      eqJ('criar proximas: uma por vez; erro na montagem de uma vira falha contada e o botao NAO fica travado',
+        [criadosPara, toasts[0], tela.travado(), registrados.length], [['alug', 'cons'], ['1 parcela(s) criada(s). 1 não foram criadas — tente de novo.', 'erro'], false, 1]);
+    }));
+  }
+
+  // 7) Carga que falha por erro que NAO e' de permissao (cota, indice):
+  //    a escuta nao volta sozinha e a tela ficava em "carregando..." ate' o F5.
+  {
+    const com = (falha) => new Function('escapeHtml', 'var falhaCarga = ' + JSON.stringify(falha) + ';\n' + extrair('htmlCarregando') + '\nreturn htmlCarregando;')(App.escapeHtml);
+    eqJ('carregando: sem falha, o texto de sempre; com falha, "Não carregou" + o motivo (escapado) + botao de tentar de novo',
+      [com(null)('Carregando notas...'), /^⚠ Não carregou \(notas: Quota &lt;x&gt;\) — <button type="button" class="acao-mini" data-tentar-carga>Tentar de novo<\/button>$/.test(com('notas: Quota <x>')('Carregando notas...'))],
+      ['Carregando notas...', true]);
+    eqJ('a falha e marcada na escuta, some na carga nova, e as telas desenham mesmo sem nada carregado',
+      [/App\.toast\('Erro ao carregar ' \+ rotulo \+ ': ' \+ App\.erroDe\(e\), 'erro'\);[\s\S]{0,300}falhaCarga = rotulo \+ ': ' \+ App\.erroDe\(e\);\s*atualizarAvisoFalhaCarga\(\);\s*agendarRender\(\);/.test(html),
+       /pararEscutas\(\);[\s\S]{0,120}falhaCarga = null;\s*atualizarAvisoFalhaCarga\(\);/.test(extrair('escutarColecoes')),
+       /if\(!forcar && !TELAS_SEM_NOTAS\[router\.atual\(\)\] && !carregouNotas && !carregouDuplicatas && !falhaCarga\) return;/.test(extrair('renderAtual')),
+       /id="avisoFalhaCarga"/.test(html), (html.match(/htmlCarregando\('/g) || []).length >= 9,
+       (html.match(/falhaCarga \? 'não carregou' : 'carregando\.\.\.'/g) || []).length], [true, true, true, true, true, 2]);
+
+    function tentar(pronto){
+      const passos = [];
+      const f = new Function('db', 'setStatus', 'escutarColecoes', 'renderAtual',
+        'var prontoParaEscutar = ' + pronto + ', escutasAbertas = false;\n' + extrair('tentarCargaDeNovo') + '\ntentarCargaDeNovo(); return escutasAbertas;');
+      const abertas = f({}, (t) => passos.push('status:' + t), () => passos.push('escutar'), (forcar) => passos.push('desenhar:' + forcar));
+      return [abertas, passos];
+    }
+    eqJ('"Tentar de novo" refaz as escutas e redesenha a tela; antes do login nao faz nada',
+      [tentar(true), tentar(false)], [[true, ['status:Carregando notas...', 'escutar', 'desenhar:true']], [false, []]]);
+    eq('  ...e o clique vale em qualquer tela (ouvinte no document)',
+      /document\.addEventListener\('click', function\(ev\)\{[\s\S]{0,200}closest\('\[data-tentar-carga\]'\)[\s\S]{0,60}tentarCargaDeNovo\(\);/.test(html), true);
+  }
 }
 
 // O resumo espera as verificacoes assincronas (gravacoes de mentira).

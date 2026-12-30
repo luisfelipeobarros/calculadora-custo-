@@ -237,6 +237,12 @@ eq('dica acha a argamassa em transito', N.dicaDeFaturamento({ produto: 'ARGAMASS
   // O mapa vai como TEXTO (um campo so'): como mapa de verdade, cada
   // produto gerava entradas de indice e o documento tinha teto de produtos.
   eq('catalogo gravado como texto JSON, sem o mapa solto', [typeof doc.porCodigoJson, doc.porCodigo], ['string', undefined]);
+  // Teto do documento (auditoria de 30/12/2026): acima de 900 mil
+  // caracteres a tela nao grava e explica, em vez do erro do Firestore.
+  eq('catalogo: cabe ate o teto de 900 mil caracteres, e nao cabe um caractere acima',
+    [N.LIMITE_CATALOGO_CHARS, N.catalogoCabe(doc), N.catalogoCabe({ porCodigoJson: 'x'.repeat(N.LIMITE_CATALOGO_CHARS) }),
+     N.catalogoCabe({ porCodigoJson: 'x'.repeat(N.LIMITE_CATALOGO_CHARS + 1) }), N.catalogoCabe(null)],
+    [900000, true, true, false, true]);
   eq('catalogo no formato ANTIGO (mapa) continua sendo lido',
     N.expandirCatalogo({ porCodigo: { '7': { n: 'ANTIGO', e: '789', q: 3 } }, geradoEm: '2026-10-01' }).porEan['789'],
     { codigo: '7', nome: 'ANTIGO', qtd: 3 });
@@ -294,6 +300,21 @@ eq('dica acha a argamassa em transito', N.dicaDeFaturamento({ produto: 'ARGAMASS
     { id: 's4', codigo: '13', produto: 'D', criadaEm: '2026-10-03' }
   ];
   eq('saldoes ativos: sem os encerrados, interno antes de externo, por nome', N.saldoesAtivos(sald).map(s => s.id), ['s2', 's4', 's1']);
+  // Repetido no saldao ATIVO (auditoria de 30/12/2026): a mesma regra
+  // vale para registrar e para REABRIR um encerrado (que antes escapava).
+  const saldRep = sald.concat([
+    { id: 's5', codigo: '12', produto: 'C de novo', criadaEm: '2026-10-10' },                      // ativo, mesmo codigo do encerrado s3
+    { id: 's6', codigo: '', ean: '789-9000.000011', produto: 'So barras', criadaEm: '2026-10-11' }, // ativo, so' com barras
+    { id: 's7', codigo: '99', ean: '7899000000011', produto: 'Barras iguais', criadaEm: '2026-09-02', encerradaEm: '2026-09-09' }
+  ]);
+  eq('saldao repetido ao registrar: pelo codigo (com espacos), pelas barras (so digitos), e produto novo passa',
+    [N.saldaoRepetido(saldRep, { codigo: ' 11 ' }).id, N.saldaoRepetido(saldRep, { codigo: '500', ean: '7899000000011' }).id, N.saldaoRepetido(saldRep, { codigo: '500', ean: '1' })],
+    ['s1', 's6', null]);
+  eq('saldao repetido ao REABRIR: o encerrado cujo produto ja ganhou outro registro ativo e barrado (codigo ou barras)',
+    [N.saldaoRepetido(saldRep, saldRep.find(s => s.id === 's3'), 's3').id, N.saldaoRepetido(saldRep, saldRep.find(s => s.id === 's7'), 's7').id], ['s5', 's6']);
+  eq('saldao repetido: o proprio registro nao conta; encerrado nao barra; sem codigo nem barras nunca barra',
+    [N.saldaoRepetido(saldRep, saldRep.find(s => s.id === 's1'), 's1'), N.saldaoRepetido(sald, { codigo: '12' }), N.saldaoRepetido(saldRep, { produto: 'Texto livre' }), N.saldaoRepetido(null, { codigo: '1' })],
+    [null, null, null, null]);
   eq('estoque do saldao pelo catalogo: atual, saiu, zerou, sem dado',
     [N.estoqueDoSaldao(sald[0], cat), N.estoqueDoSaldao(sald[1], cat), N.estoqueDoSaldao(sald[3], cat)],
     [{ inicial: 20, atual: 7, saiu: 13, zerado: false, semDado: false }, { inicial: 5, atual: 0, saiu: 5, zerado: true, semDado: false }, { inicial: null, atual: null, saiu: null, zerado: false, semDado: true }]);

@@ -196,6 +196,10 @@ service cloud.firestore {
     // Sem DELETE: nenhuma tela apaga documento de config, e um apagao
     // ali (contadores da exportacao, mapa de contas, catalogo, regras
     // de custo) custaria caro. Criar e alterar continuam livres.
+    // O Radar, quando o resumo de vendas encolhe, REGRAVA VAZIA a parte
+    // que sobra (config/radarVendas_pN) em vez de apagar: ate' 30/12/2026
+    // ele mandava um delete no mesmo lote, este bloqueio recusava o lote
+    // inteiro e a importacao das vendas falhava.
     match /config/{id} {
       allow read: if autenticado();
       allow create, update: if autenticado() && id != 'notasSync';

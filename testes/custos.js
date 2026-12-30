@@ -357,5 +357,47 @@ eq('todo grupo tem tipo valido', Object.keys(C.GRUPOS).filter(k => !C.TIPOS[C.GR
     [lido.lancamentos.length, lido.problemas.length, lido.linhasDeModelo], [0, 0, 4]);
 }
 
+// Auditoria de 30/12/2026 — padrao EMBUTIDO de historico nao faz de uma entrada um estorno de custo.
+{
+  const REG = '1.1.2.4.0001';
+  const servico = L('4.2.1.1.0026', BRADESCO, 'SERVICO DE PINTURA', 500000);
+  const deposito = L(BRADESCO, REG, 'PIX RECEBIDO JS SERVICOS DE CONSTRUCAO LTDA', 3000000);
+  const r = C.resumoDoMes([servico, deposito], {});
+  eq('deposito de cliente com "SERVICOS" no nome nao abate o custo: servicos continuam 5.000 e o deposito vai para "entradas a classificar"',
+    [r.custoOperacionalCentavos, r.custoTotalCentavos, r.entradasAClassificar.qtd, r.entradasAClassificar.centavos, C.classificar(deposito, {}).grupo],
+    [500000, 500000, 1, 3000000, 'a_classificar']);
+  eq('vale para todo padrao embutido de CUSTO (frete, aluguel, juros, extra, ipva, manutencao): entrada generica fica a classificar',
+    ['DEPOSITO FRETE BRASIL TRANSPORTES', 'PIX ALUGUEL DE ANDAIME DEVOLVIDO', 'JUROS RECEBIDOS', 'PIX EXTRA', 'DEPOSITO IPVA', 'TED MANUTENCAO PREDIAL LTDA']
+      .map(h => C.classificar(L(BRADESCO, REG, h), {}).grupo), ['a_classificar', 'a_classificar', 'a_classificar', 'a_classificar', 'a_classificar', 'a_classificar']);
+  eq('a SAIDA com a mesma palavra continua classificada pelo historico',
+    [C.classificar(L(REG, BRADESCO, 'PIX JS SERVICOS DE CONSTRUCAO LTDA'), {}).grupo, C.classificar(L(REG, BRADESCO, 'FRETE BRASIL TRANSPORTES'), {}).grupo], ['servicos', 'frete_compra']);
+  eq('entrada que NAO e custo continua com o padrao embutido: emprestimo que entra, resgate de aplicacao, devolucao de fornecedor',
+    ['CREDITO CAPITAL DE GIRO', 'RESGATE CDB', 'DEVOLUCAO DE FORNECEDOR CERAMICA X'].map(h => C.classificar(L(BRADESCO, REG, h), {}).grupo), ['emprestimos', 'aplicacoes', 'mercadoria']);
+  eq('na duvida (primeiro padrao que casa e de custo) a entrada nao e classificada pelo seguinte', C.classificar(L(BRADESCO, REG, 'JUROS EMPRESTIMO'), {}).grupo, 'a_classificar');
+  // A regra de texto CADASTRADA continua valendo nos dois sentidos em conta generica (decisao do README).
+  const cfg = { regras: [{ contem: 'js servicos', grupo: 'servicos' }] };
+  eq('regra de texto da configuracao continua valendo para a entrada em conta generica (estorno)',
+    [C.classificar(deposito, cfg).grupo, C.classificar(deposito, cfg).sinal, C.resumoDoMes([servico, deposito], cfg).custoOperacionalCentavos], ['servicos', -1, 500000 - 3000000]);
+  eq('estorno em conta de despesa continua abatendo (e a conta, nao o padrao embutido)',
+    C.resumoDoMes([servico, L(BRADESCO, '4.2.1.1.0026', 'ESTORNO SERVICO', 100000)], {}).custoOperacionalCentavos, 400000);
+
+  // Planilhas SEM a coluna 19: dois lancamentos diferentes com o mesmo numero, data, valor e contas.
+  const semSeq = (hist, arq) => {
+    const linhas = par('00000009', new Date(2026, 7, 5), 150, '4.2.4.1.0001', BRADESCO, hist, 1).map(l => { const c = l.slice(); c[18] = null; return c; });
+    return Object.assign({ arquivo: arq }, C.lerLayoutContador(linhas, arq));
+  };
+  const a = semSeq('TARIFA PIX', 'BANCO A.xls'), b = semSeq('TARIFA BOLETO', 'BANCO B.xls');
+  const jl = C.juntarLeituras([a, b]);
+  eq('sem sequencial: o segundo continua de fora (o id nao muda — reimportar nao duplica), mas agora AVISADO',
+    [jl.lancamentos.length, jl.problemas.map(p => p.tipo), /TARIFA BOLETO.*TARIFA PIX/.test(jl.problemas[0].texto), C.idImportado(a.lancamentos[0]) === C.idImportado(b.lancamentos[0])],
+    [1, ['possivelColisao'], true, true]);
+  eq('copia de verdade (mesmo historico) nao gera aviso', C.juntarLeituras([a, semSeq('TARIFA  PIX', 'BANCO A (1).xls')]).problemas.length, 0);
+  // O id de quem ja' foi importado nao pode mudar (compatibilidade com o banco).
+  eq('id de importacao e o mesmo de antes (com e sem sequencial)',
+    [C.idImportado({ numero: '00000009', sequencial: null, data: '2026-08-05', mes: '2026-08', valorCentavos: 15000, contaDebito: '4.2.4.1.0001', contaCredito: BRADESCO, historico: 'X' }),
+     C.idImportado({ numero: '00004425', sequencial: '598170', data: '2026-01-28', mes: '2026-01', valorCentavos: 11000, contaDebito: '4.2.1.1.0021', contaCredito: CAIXA, historico: 'FRETE' })],
+    ['imp_2026-08_1kxqekv_15000', 'imp_2026-01_2qttmt_11000']); // valores calculados com a versao de 29/12/2026
+}
+
 console.log(problemas ? '  >>> ' + problemas + ' PROBLEMA(S)' : '  >>> tudo certo');
 process.exitCode = problemas ? 1 : 0;

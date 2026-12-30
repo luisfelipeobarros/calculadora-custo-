@@ -134,9 +134,14 @@
   // Padroes genericos de historico (ja' normalizado: minusculas, sem
   // acento), so' para as contas genericas. NENHUM nome de pessoa ou
   // de empresa aqui — esses vem da configuracao.
+  //
+  // `entrada: true` = o padrao descreve dinheiro que VOLTA (o fornecedor
+  // devolvendo): vale tambem para entrada. Os demais padroes de grupo de
+  // custo (TIPOS_DE_CUSTO) so' valem para SAIDA — ver classificar().
+  var TIPOS_DE_CUSTO = { operacional: true, cmv: true, imposto: true, financeiro: true };
   var REGRAS_HISTORICO = [
     { re: /devolucao (de |a |ao |para )?cliente/, grupo: 'devolucao_cliente' },
-    { re: /devolucao de fornecedor/,              grupo: 'mercadoria' },
+    { re: /devolucao de fornecedor/,              grupo: 'mercadoria', entrada: true },
     { re: /\b(juros|multa|mora|iof|encargos?)\b/, grupo: 'financeiras' },
     { re: /seguro de operacao/,                   grupo: 'financeiras' },
     // "parcelam": a contabilidade abrevia ("PARCIAL PARCELAM 12/36").
@@ -265,8 +270,23 @@
       }
       var novos = r.lancamentos.filter(function (l) {
         var id = idImportado(l);
-        if (vistos[id]) return false;
-        vistos[id] = true;
+        if (vistos[id]) {
+          // Mesmo id, HISTORICO diferente, sem o sequencial da coluna 19:
+          // pode nao ser copia, e sim outro lancamento que por acaso tem
+          // o mesmo numero, data, valor e contas (o id nao leva o
+          // historico — mudar isso agora trocaria o id de tudo que ja'
+          // foi importado sem sequencial e duplicaria na reimportacao).
+          // Continua de fora, mas AVISADO, em vez de sumir calado
+          // (auditoria de 30/12/2026).
+          var primeiro = vistos[id];
+          if (!l.sequencial && App.normalizarTexto(l.historico || '') !== App.normalizarTexto(primeiro.historico || '')) {
+            problemas.push({ tipo: 'possivelColisao', linha: null, texto: nome + ' (nº ' + l.numero + ', ' + App.fmtData(l.data) + ', ' + App.brl(l.valorCentavos / 100) +
+              '): mesmo número, data, valor e contas de um lançamento de ' + (primeiro.arquivo || 'outro arquivo') +
+              ', mas com outro histórico ("' + l.historico + '" × "' + primeiro.historico + '") e sem sequencial — tratado como cópia; se forem dois lançamentos, peça a planilha com a coluna 19 preenchida' });
+          }
+          return false;
+        }
+        vistos[id] = l;
         return true;
       });
       if (!novos.length) ignorados.push({ arquivo: nome, motivo: 'cópia de outro arquivo do lote' });
@@ -451,9 +471,21 @@
         if (alvo && hist.indexOf(alvo) !== -1 && GRUPOS[regras[i].grupo]) { grupo = regras[i].grupo; como = 'regra "' + regras[i].contem + '"'; }
       }
     }
+    // Os padroes EMBUTIDOS (REGRAS_HISTORICO) nao transformam ENTRADA de
+    // conta generica em estorno de custo (auditoria de 30/12/2026). O
+    // deposito nao identificado de um cliente chamado "JS SERVICOS DE
+    // CONSTRUCAO" caia em Servicos com sinal de estorno e ABATIA o custo
+    // operacional — ninguem cadastrou essa regra, e' so' uma palavra no
+    // nome de quem pagou. Na entrada, o padrao embutido so' vale para o
+    // que nao e' custo (emprestimo que entra, resgate de aplicacao,
+    // devolucao): o resto segue sem grupo e cai nas "entradas a
+    // classificar", onde alguem olha. A regra de texto CADASTRADA na
+    // configuracao (acima) continua valendo nos dois sentidos.
     if (!grupo && CONTAS_GENERICAS[conta]) {
       for (var j = 0; j < REGRAS_HISTORICO.length && !grupo; j++) {
-        if (REGRAS_HISTORICO[j].re.test(hist)) { grupo = REGRAS_HISTORICO[j].grupo; como = 'histórico'; }
+        if (!REGRAS_HISTORICO[j].re.test(hist)) continue;
+        if (nat === 'entrada' && !REGRAS_HISTORICO[j].entrada && TIPOS_DE_CUSTO[GRUPOS[REGRAS_HISTORICO[j].grupo].tipo]) break;
+        grupo = REGRAS_HISTORICO[j].grupo; como = 'histórico';
       }
     }
     if (!grupo) {

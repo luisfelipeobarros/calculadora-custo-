@@ -262,5 +262,30 @@ eq('round-trip do render com 2 casas fecha',
   eq('unir: sem nada dos dois lados', N.unirAnexos(undefined, null), { problema: [], termo: [], outros: [] });
 }
 
+// Anexos contra copia velha (auditoria de 30/12/2026): a ficha so' fica
+// "pronta" com leitura do SERVIDOR, e a gravacao dos anexos confere, na
+// transacao, se o documento ainda e' o que a tela conhecia.
+{
+  eq('leitura: copia do cache (sem rede) NAO vale como anexos carregados; do servidor vale',
+    [N.leituraDeAnexosConfiavel({ fromCache: true }), N.leituraDeAnexosConfiavel({ fromCache: false }), N.leituraDeAnexosConfiavel(undefined)],
+    [false, true, true]);
+  const v3 = { id: 'x', cliente: 'A', fotosFora: true, fotosQtd: 2, fotosVersao: 3 };
+  eq('gravacao: mesmo documento dos dois lados (o id e os outros campos nao contam) -> pode gravar',
+    N.anexosMudaramNoServidor(v3, { cliente: 'outro nome', fotosFora: true, fotosQtd: 2, fotosVersao: 3 }), false);
+  eq('gravacao: outro gerente gravou anexos (fotosVersao andou) -> NAO grava por cima',
+    N.anexosMudaramNoServidor(v3, Object.assign({}, v3, { fotosVersao: 4 })), true);
+  eq('gravacao: aba antiga gravou foto DENTRO do documento (sem mexer na versao) -> tambem e conflito',
+    N.anexosMudaramNoServidor(v3, Object.assign({}, v3, { fotos: ['data:nova'] })), true);
+  eq('gravacao: ficha antiga (fotos dentro, sem versao): igual nos dois lados pode; foto trocada por outra nao',
+    [N.anexosMudaramNoServidor({ fotos: ['data:a', 'data:b'] }, { fotos: ['data:a', 'data:b'] }),
+     N.anexosMudaramNoServidor({ fotos: ['data:a', 'data:b'] }, { fotos: ['data:a', 'data:outra-maior'] })],
+    [false, true]);
+  eq('gravacao: a ficha foi excluida no servidor (ou reapareceu) -> conflito; nova dos dois lados -> pode',
+    [N.anexosMudaramNoServidor(v3, null), N.anexosMudaramNoServidor(null, v3), N.anexosMudaramNoServidor(null, null)],
+    [true, true, false]);
+  eq('gravacao: ficha sem anexo nenhum e sem versao bate com ela mesma (0 e ausente sao iguais)',
+    N.anexosMudaramNoServidor({ cliente: 'A' }, { cliente: 'A', fotosVersao: 0, fotos: [] }), false);
+}
+
 console.log(problemas ? '  >>> ' + problemas + ' PROBLEMA(S)' : '  >>> tudo certo');
 process.exitCode = problemas ? 1 : 0;

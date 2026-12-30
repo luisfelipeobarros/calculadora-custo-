@@ -143,6 +143,11 @@
   .rd-tab tr.rd-forn-cab.recolhido td .rd-seta{ transform:rotate(-90deg); }
   .rd-tab tr.rd-forn-cab td .btn.secondary{ color:var(--paper); border-color:var(--paper); margin-left:10px; }
   .rd-tab tr.rd-forn-cab td .btn.secondary:hover{ background:var(--paper); color:var(--ink); }
+  /* Produto que a busca achou FORA da aba aberta (consulta de estoque). */
+  .rd-tab tr.rd-fora td:first-child{ box-shadow:inset 3px 0 0 var(--ink-soft); }
+  .rd-tab tr.rd-fora .prod{ font-weight:500; }
+  .rd-tab .rd-tag-fora{ font-family:var(--font-mono); font-size:11px; color:var(--ink-soft); border:1px solid var(--ink-soft); border-radius:3px; padding:0 4px; margin-left:6px; white-space:nowrap; }
+  .rd-tab input.rd-reforco{ width:84px; text-align:right; padding:4px 6px; font-size:13px; margin-top:2px; }
 </style>
 </head>
 <body>
@@ -489,7 +494,13 @@
 
   <div id="viewHistorico" style="display:none;">
     <div class="card">
-      <h2>Histórico de cotações</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+        <h2 style="margin:0; flex:1; min-width:200px;">Histórico de cotações</h2>
+        <span style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span id="historicoLidoEm" class="msg-mono" style="margin:0;" title="Hora em que as cotações foram lidas do banco neste navegador"></span>
+          <button type="button" class="btn secondary mini" id="recarregarHistoricoBtn" title="Relê do banco as 200 cotações mais recentes (o que foi salvo ou alterado em outro computador)">⟳ Recarregar</button>
+        </span>
+      </div>
       <div style="display:flex; gap:16px; flex-wrap:wrap;">
         <div class="field" style="max-width:260px; margin-bottom:14px; flex:1; min-width:200px;">
           <label for="filtroMesHistorico">Filtrar por mês</label>
@@ -758,7 +769,8 @@ Tupan</textarea>
         Para cada produto o radar junta a <strong>carteira</strong>
         (itens de cotação com status "pedido") e o <strong>faturado / recebido</strong> (NF-e emitidas, pelo código de barras),
         e sugere a compra: média diária × dias de cobertura − estoque − carteira − faturado. Com <strong>Corrigir pela falta</strong> ligado, a média de quem ficou zerado divide só pelos
-        dias com estoque (no mínimo 30), para a falta não parecer pouca venda. A mesma importação atualiza o
+        dias com estoque (no mínimo 30), para a falta não parecer pouca venda. A coluna Vendas mostra a <strong>média por mês</strong>
+        (relatório de 3 meses: a venda dividida por 3, ou a média corrigida quando faltou estoque). A mesma importação atualiza o
         estoque dos pisos no app de Etiquetas.
       </p>
       <div class="msg-mono" id="radarMsg"></div>
@@ -781,7 +793,9 @@ Tupan</textarea>
         <input type="search" id="buscaRadar" class="campo-busca" list="radarFornList" placeholder="Buscar por produto, código, barras ou fornecedor... (Enter para mais de um)">
         <datalist id="radarFornList"></datalist>
       </div>
-      <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
+      <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+        <button type="button" class="btn secondary mini" id="radarVerForaBtn" style="display:none;" title="Mostra também os produtos que batem com a busca mas não estão nesta aba — para consultar o estoque ou reforçar o pedido"></button>
+        <span></span>
         <button type="button" class="btn secondary mini" id="radarRecolherTodos" title="Recolhe ou expande os produtos de todos os fornecedores">▸ Recolher todos</button>
       </div>
       <div id="radarLista"></div>
@@ -1004,7 +1018,7 @@ Tupan</textarea>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" integrity="sha384-Ke0FJhH7LyRqDxZ0wt+/OXV38yfQVu7g9VPEEGjYmB4RVOY/ta04uecRhsMwT7V3" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-<script src="app-shared.js?v=34"></script>
+<script src="app-shared.js?v=35"></script>
 <!-- A formula de custo/margem/preco. Depende do app-shared.js acima. -->
 <script src="calculo-nucleo.js?v=10"></script>
 <!-- As contas do Painel de metas (dias uteis, previsao, limite 60%). -->
@@ -1013,7 +1027,7 @@ Tupan</textarea>
 <script src="fiscal-nucleo.js?v=5"></script>
 <!-- O catalogo da pesquisa em lote por planilha (aba Concorrentes). -->
 <script src="concorrentes-nucleo.js?v=7"></script>
-<script src="radar-nucleo.js?v=13"></script>
+<script src="radar-nucleo.js?v=14"></script>
 <script>
   if (window['pdfjsLib']) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
@@ -1443,6 +1457,18 @@ Tupan</textarea>
   function exigirDb(){
     if(!firestoreDb) throw new Error('Firebase não conectado (confira a configuração na aba Sincronização).');
     return firestoreDb;
+  }
+  // Sem internet, gravação simples no Firestore (add / set) NÃO dá erro:
+  // ela entra numa fila do navegador e a promessa só termina quando a
+  // conexão volta. Para quem está na tela era um botão mudo — parecia
+  // travado, e a tentação era fechar a aba ou salvar de novo. Aqui só se
+  // monta o AVISO (texto, ou '' com internet / sem Firebase): nada muda
+  // na gravação. Transação (edição de cotação) não entra nisto: ela
+  // falha na hora, com mensagem própria (gravarCotacao).
+  function avisoGravacaoNaFila(oQue){
+    if(!firestoreDb || typeof navigator === 'undefined' || navigator.onLine !== false) return '';
+    return 'Sem internet: ' + oQue + ' fica na fila deste navegador e é enviada sozinha quando a conexão voltar. ' +
+      'Deixe esta aba aberta e não salve de novo.';
   }
 
   // Chaves do controle de leitura economica (App.lerComDelta / lerFaixaComCache).
@@ -2357,16 +2383,26 @@ Tupan</textarea>
 
     const key = chaveDoProduto(nome);
     const payload = JSON.stringify(coletarInputs());
+    const msgEl = $('salvarProdutoMsg');
+    // Sem internet a gravação fica na fila e este await só volta quando a
+    // conexão voltar: avisa, em vez de deixar o botão sem resposta.
+    const naFila = storageBackend === 'firebase' ? avisoGravacaoNaFila('a ficha de "' + nome + '"') : '';
+    if(naFila){
+      if(timeoutMsgSalvar) clearTimeout(timeoutMsgSalvar);
+      msgEl.textContent = naFila;
+      msgEl.style.color = 'var(--ink-soft)';
+      App.toast(naFila, 'info');
+    }
     try{
       await storageSet(key, payload);
       await atualizarListaSalvos();
-      const msgEl = $('salvarProdutoMsg');
       msgEl.textContent = '✓ "' + nome + '" salvo com sucesso.';
       msgEl.style.color = 'var(--profit)';
       if(timeoutMsgSalvar) clearTimeout(timeoutMsgSalvar);
       timeoutMsgSalvar = setTimeout(()=>{ msgEl.textContent = ''; }, 5000);
       App.toast('"' + nome + '" salvo.', 'ok');
     }catch(e){
+      if(naFila) msgEl.textContent = ''; // o aviso de "na fila" não vale mais: deu erro
       App.toastErro('Não foi possível salvar "' + nome + '"', e);
     }
   }
@@ -3064,8 +3100,12 @@ Tupan</textarea>
     }
     const ganhador = (menorLinha != null && r.preco === menorLinha);
     const precoTexto = brl(r.preco) + (ganhador ? ' 🏆' : '');
-    const precoHtml = r.url
-      ? '<a href="'+escapeHtml(safeUrl(r.url))+'" target="_blank" rel="noopener noreferrer">'+precoTexto+'</a>'
+    // Só vira link o endereço que safeUrl aceita: testar r.url (e não o
+    // resultado) montava <a href=""> para endereço inválido, e o clique
+    // reabria o próprio app em outra aba.
+    const urlLoja = safeUrl(r.url);
+    const precoHtml = urlLoja
+      ? '<a href="'+escapeHtml(urlLoja)+'" target="_blank" rel="noopener noreferrer">'+precoTexto+'</a>'
       : precoTexto;
     // 'profunda' não é mais gravado, mas está em pesquisas já salvas
     // no Firestore — continua sendo exibido para elas não perderem o selo.
@@ -5659,9 +5699,32 @@ Tupan</textarea>
   // Radar) precisa distinguir "não há cotação" de "não consegui ler".
   // Duas chamadas ao mesmo tempo — o aoEntrar da aba e quem abriu a aba
   // por código — viram UMA leitura das 200 cotações, não duas.
+  //
+  // forcar = reler do servidor. Sem ele, as cotações já lidas NESTA sessão
+  // são reaproveitadas: cada entrada na aba (e cada "← Voltar ao
+  // histórico" da comparação com NF-e ou da pesquisa em lote) pagava as
+  // 200 cotações de novo para mostrar o que já estava em memória. Quem
+  // relê: o botão "⟳ Recarregar" (o que OUTRA máquina salvou), o login, o
+  // "⟳ Recarregar" do Radar, a troca de banco e a primeira entrada depois
+  // de salvar uma cotação NOVA (invalidarHistorico). Editar, mudar status,
+  // vincular NF-e e a sincronização com as notas passam por gravarCotacao,
+  // que lê o documento fresco e atualiza a memória no lugar; excluir tira
+  // a cotação da memória — nenhum dos dois precisa reler a lista.
   let historicoCarregando = null;
-  function carregarHistorico(){
+  let historicoDocsDb = null;      // de qual banco veio historicoDocsCache (null = ainda não lido)
+  let historicoLidoAs = '';        // hora da última leitura no servidor, para a tela
+  let historicoMudancas = 0;       // cotações criadas nesta sessão (invalidarHistorico)
+  let historicoMudancasLidas = -1; // quantas delas a última leitura já enxergou
+  function historicoEmMemoria(){
+    return !!firestoreDb && historicoDocsDb === firestoreDb && historicoMudancasLidas === historicoMudancas;
+  }
+  function invalidarHistorico(){ historicoMudancas++; }
+  function carregarHistorico(forcar){
     if(historicoCarregando) return historicoCarregando;
+    if(!forcar && historicoEmMemoria()){
+      mostrarHistoricoLido();
+      return Promise.resolve(true);
+    }
     const carga = baixarHistorico().then(ok => {
       if(historicoCarregando === carga) historicoCarregando = null;
       return ok;
@@ -5669,12 +5732,31 @@ Tupan</textarea>
     historicoCarregando = carga;
     return carga;
   }
+  // Desenha o que está em historicoDocsCache e dispara o que depende das
+  // notas — tanto depois de ler do servidor quanto ao reaproveitar a memória.
+  function mostrarHistoricoLido(){
+    $('historicoLidoEm').textContent = historicoLidoAs ? 'lido às ' + historicoLidoAs : '';
+    atualizarFiltroMesHistorico();
+    renderHistorico();
+    // O prazo do selo "pedido há X d sem nota" é o parâmetro do Radar:
+    // lido aqui também, senão valia o padrão (60) até alguém abrir o Radar.
+    if(!radarParametrosLidos) lerParametrosRadar().then(renderHistorico);
+    // As notas emitidas avancam os status sozinhas (faturado / recebido).
+    // O selo de recebimento vem DEPOIS da sincronizacao: assim ele ja'
+    // enxerga as notas que ela acabou de vincular (antes saia "0/1
+    // recebida(s)" ao lado de itens "Recebido"). Com a memória
+    // reaproveitada isto não custa leitura: as notas vêm da escuta ao
+    // vivo, e só a cotação que mudou é lida (dentro da transação).
+    carregarNotasEmitidas(false).then(sincronizarCotacoes).catch(e => console.error(e))
+      .then(carregarEstadoVinculos).then(renderHistorico);
+  }
   async function baixarHistorico(){
     const lista = $('historicoLista');
     const msg = $('historicoMsg');
     if(!firestoreDb){
       lista.innerHTML = '';
       $('historicoTotalPeriodo').style.display = 'none';
+      $('historicoLidoEm').textContent = '';
       msg.textContent = 'Conecte o Firebase (aba Sincronização) para ver o histórico.';
       msg.style.display = 'block';
       return false;
@@ -5687,29 +5769,28 @@ Tupan</textarea>
       // lista de produtos ter carregado, e sem isto as duas colunas
       // apareceriam vazias até alguém trocar de tela.
       if(vendaPorProduto.size === 0) await atualizarListaSalvos();
-      const snap = await App.comAuth(()=> firestoreDb.collection('cotacoes').orderBy('data','desc').limit(200).get());
+      // Banco e contador capturados ANTES da leitura: cotação salva (ou
+      // banco trocado) enquanto ela roda não fica marcada como "já lida".
+      const db = firestoreDb, mudancas = historicoMudancas;
+      const snap = await App.comAuth(()=> db.collection('cotacoes').orderBy('data','desc').limit(200).get());
       historicoDocsCache = snap.docs.map(doc => Object.assign({ id: doc.id }, doc.data()));
-      atualizarFiltroMesHistorico();
-      renderHistorico();
-      // O prazo do selo "pedido há X d sem nota" é o parâmetro do Radar:
-      // lido aqui também, senão valia o padrão (60) até alguém abrir o Radar.
-      if(!radarParametrosLidos) lerParametrosRadar().then(renderHistorico);
-      // As notas emitidas avancam os status sozinhas (faturado / recebido).
-      // O selo de recebimento vem DEPOIS da sincronizacao: assim ele ja'
-      // enxerga as notas que ela acabou de vincular (antes saia "0/1
-      // recebida(s)" ao lado de itens "Recebido").
-      carregarNotasEmitidas(false).then(sincronizarCotacoes).catch(e => console.error(e))
-        .then(carregarEstadoVinculos).then(renderHistorico);
+      historicoDocsDb = db;
+      historicoMudancasLidas = mudancas;
+      historicoLidoAs = App.horaAgora();
+      mostrarHistoricoLido();
       return true;
     }catch(e){
       console.error(e);
+      historicoDocsDb = null; // a próxima entrada na aba tenta de novo
       lista.innerHTML = '';
       $('historicoTotalPeriodo').style.display = 'none';
+      $('historicoLidoEm').textContent = '';
       msg.textContent = 'Erro ao carregar histórico: ' + (e && e.message ? e.message : 'erro desconhecido') + '. Confira se a coleção "cotacoes" está liberada nas regras do Firestore.';
       msg.style.display = 'block';
       return false;
     }
   }
+  $('recarregarHistoricoBtn').addEventListener('click', ()=> carregarHistorico(true));
 
   function atualizarFiltroMesHistorico(){
     const sel = $('filtroMesHistorico');
@@ -6034,6 +6115,10 @@ Tupan</textarea>
           faturadoEm: it.faturadoEm || null, recebidoEm: it.recebidoEm || null, chaveNfe: it.chaveNfe || null,
           numeroNfe: it.numeroNfe || null, qtdNfe: it.qtdNfe != null ? it.qtdNfe : null, casadoPor: it.casadoPor || null,
           notasNfe: it.notasNfe || null, parcial: it.parcial || null, precoNfe: it.precoNfe != null ? it.precoNfe : null,
+          // Notas que este item largou ao ser rebaixado à mão (R.mudarStatusItem):
+          // sem ler e regravar isto, rebaixar o status NESTA tela não valia —
+          // a sincronização casava a mesma nota de novo.
+          nfeRecusadas: it.nfeRecusadas || null,
           flags: [], diffPct: null, diffAbs: null, diffTotal: null
         };
         recalcularFlags(r);
@@ -6541,7 +6626,7 @@ Tupan</textarea>
   // item do documento ela saiu (cotação em edição), o status e o que a
   // nota fiscal gravou nela. Refazer a correspondência não pode apagar isso.
   const CAMPOS_HERDADOS = ['origemIdx', 'status', 'pedidoEm', 'faturadoEm', 'recebidoEm', 'chaveNfe',
-    'numeroNfe', 'qtdNfe', 'casadoPor', 'notasNfe', 'parcial', 'precoNfe'];
+    'numeroNfe', 'qtdNfe', 'casadoPor', 'notasNfe', 'parcial', 'precoNfe', 'nfeRecusadas'];
   function herdarDoItem(novo, anterior){
     if(anterior) CAMPOS_HERDADOS.forEach(k => { if(anterior[k] !== undefined) novo[k] = anterior[k]; });
     return novo;
@@ -6587,7 +6672,7 @@ Tupan</textarea>
       if(ultimosEsperados[idx] !== undefined) ultimosEsperados.splice(idx, 1);
       renderResultadoCotacao();
       renderSugestoesCotacao();
-      sincronizarIndividual();
+      sincronizarProdutosDaCotacao();
     });
 
     App.delegar(el, 'change', '.match-select', (sel)=>{
@@ -6607,7 +6692,7 @@ Tupan</textarea>
       ultimosResultados[idx] = herdarDoItem(construirResultado(exp, rec, novoRecIdx), anterior);
       renderResultadoCotacao();
       renderSugestoesCotacao();
-      sincronizarIndividual();
+      sincronizarProdutosDaCotacao();
     });
 
     App.delegar(el, 'change', '.status-select', (sel)=>{
@@ -6624,7 +6709,7 @@ Tupan</textarea>
       recalcularFlags(r);
       renderResultadoCotacao();
       renderSugestoesCotacao();
-      sincronizarIndividual();
+      sincronizarProdutosDaCotacao();
     });
   }
 
@@ -6739,7 +6824,10 @@ Tupan</textarea>
       pedidoEm: r.pedidoEm || null,
       faturadoEm: r.faturadoEm || null, recebidoEm: r.recebidoEm || null, chaveNfe: r.chaveNfe || null,
       numeroNfe: r.numeroNfe || null, qtdNfe: r.qtdNfe != null ? r.qtdNfe : null, casadoPor: r.casadoPor || null,
-      notasNfe: r.notasNfe || null, parcial: r.parcial || null, precoNfe: r.precoNfe != null ? r.precoNfe : null
+      notasNfe: r.notasNfe || null, parcial: r.parcial || null, precoNfe: r.precoNfe != null ? r.precoNfe : null,
+      // Notas recusadas PELO ITEM (rebaixado à mão para antes de "em
+      // trânsito"): é o que impede a sincronização de recasar a mesma nota.
+      nfeRecusadas: (r.nfeRecusadas && r.nfeRecusadas.length) ? r.nfeRecusadas : null
     };
   }
 
@@ -6929,6 +7017,12 @@ Tupan</textarea>
     if(!fornecedor){ App.toast('Informe o fornecedor desta cotação antes de salvar.', 'info'); $('fornecedorCotacao').focus(); return; }
     if(ultimosResultados.length === 0){ App.toast('Não há itens nesta cotação pra salvar (todos foram removidos).', 'info'); return; }
     const itens = ultimosResultados.map(itemDaCotacaoParaSalvar);
+    // Cotação NOVA sem internet: a gravação fica na fila e os awaits
+    // abaixo só voltam com a conexão — avisa, em vez do botão mudo.
+    if(!cotacaoEditandoId){
+      const naFila = avisoGravacaoNaFila('a cotação');
+      if(naFila){ $('cotacaoMsg').textContent = naFila; App.toast(naFila, 'info'); }
+    }
     try{
       const precosGravados = await gravarPrecosVendaDaCotacao();
       if(cotacaoEditandoId){
@@ -6952,6 +7046,10 @@ Tupan</textarea>
           // Item que já nasce "pedido" sem data ganha a de hoje (regra do núcleo).
           itens: itens.map(it => R.mudarStatusItem(it, it.status, hoje))
         }));
+        // Há cotação nova no banco que a memória do Histórico não tem:
+        // a próxima entrada na aba relê (e já relê, se a aba é a atual).
+        invalidarHistorico();
+        if(router.atual() === 'Historico') carregarHistorico();
         App.toast('Cotação salva no histórico.' + sufixoPrecosGravados(precosGravados), 'ok');
       }
       resetCotacao();
@@ -7276,6 +7374,20 @@ Tupan</textarea>
       : 'Nenhum produto salvo.') + textoFalhas;
     if(falhas.length) App.toastErro(falhas.length + (falhas.length === 1 ? ' produto não foi salvo' : ' produtos não foram salvos'), falhas[0].erro);
   }, $('salvarLoteBtn')));
+
+  // A tabela da cotação mudou (item removido, correspondência trocada,
+  // "Preço Atual" digitado): os DOIS modos do card "Adicionar produtos"
+  // acompanham. Antes só o Individual era refeito — o Modo Lote seguia
+  // com a lista de quando foi desenhado: item removido continuava lá (e
+  // "Salvar todos" regravava a ficha dele), a cotação montada pelo Radar
+  // nunca saía do "Nenhum produto com preço reconhecido", e o preço
+  // corrigido mostrava a margem do custo antigo mas gravava o novo.
+  // O preço de venda já digitado no lote não se perde: ele mora na
+  // linha (r.precoVenda) e o desenho o repõe.
+  function sincronizarProdutosDaCotacao(){
+    renderListaLote();
+    sincronizarIndividual();
+  }
 
   // ---- Modo individual ----
   // Item removido ou preco alterado na tabela: a lista do modo
@@ -8089,24 +8201,32 @@ Tupan</textarea>
   // O Historico tambem le estes parametros (o prazo do selo "pedido ha' X d
   // sem nota"): a marca evita reler a cada entrada na aba.
   let radarParametrosLidos = false;
+  // Os campos da tela mostram o que está em radarParametros (o que foi
+  // lido do banco, ou o que acabou de ser gravado).
+  function mostrarParametrosRadar(){
+    $('rdPeriodo').value = radarParametros.periodoDias;
+    $('rdCobertura').value = radarParametros.coberturaDias;
+    $('rdBaixoGiro').value = radarParametros.baixoGiroMax;
+    $('rdMinimo').value = radarParametros.compraMinima;
+    $('rdMinVendas').value = radarParametros.minVendasFeitas;
+    $('rdPedidoVelho').value = radarParametros.pedidoVelhoDias;
+    $('rdCorrigir').checked = radarParametros.corrigirFalta !== false;
+  }
   function lerParametrosRadar(){
     return App.comAuth(() => exigirDb().collection('config').doc(RADAR_PARAMETROS).get()).then(d => {
       const x = d.exists ? d.data() : {};
       radarParametros = Object.assign({}, R.PARAMETROS_PADRAO, x, { pedidos: x.pedidos || {} });
       radarParametrosLidos = true;
-      $('rdPeriodo').value = radarParametros.periodoDias;
-      $('rdCobertura').value = radarParametros.coberturaDias;
-      $('rdBaixoGiro').value = radarParametros.baixoGiroMax;
-      $('rdMinimo').value = radarParametros.compraMinima;
-      $('rdMinVendas').value = radarParametros.minVendasFeitas;
-      $('rdPedidoVelho').value = radarParametros.pedidoVelhoDias;
-      $('rdCorrigir').checked = radarParametros.corrigirFalta !== false;
+      mostrarParametrosRadar();
     }).catch(e => console.error('parâmetros do radar:', e));
   }
+  // Devolve true/false (gravou ou não). Gravação que falha devolve os
+  // campos ao que vale de verdade: antes o campo ficava com o valor novo
+  // na tela e o cálculo seguia com o antigo.
   function gravarParametrosRadar(campos){
     return App.comAuth(() => exigirDb().collection('config').doc(RADAR_PARAMETROS).set(campos, { merge: true }))
-      .then(() => { Object.assign(radarParametros, campos); })
-      .catch(e => App.toastErro('Erro ao guardar os parâmetros', e));
+      .then(() => { Object.assign(radarParametros, campos); return true; })
+      .catch(e => { App.toastErro('Erro ao guardar os parâmetros', e); mostrarParametrosRadar(); return false; });
   }
   ['rdPeriodo', 'rdCobertura', 'rdBaixoGiro', 'rdMinimo', 'rdMinVendas', 'rdPedidoVelho', 'rdCorrigir'].forEach(id => $(id).addEventListener('change', () => {
     gravarParametrosRadar({
@@ -8114,7 +8234,14 @@ Tupan</textarea>
       baixoGiroMax: Math.max(0, Number($('rdBaixoGiro').value) || 0), compraMinima: Math.max(0, Number($('rdMinimo').value) || 0),
       minVendasFeitas: Math.max(0, Number($('rdMinVendas').value) || 0), pedidoVelhoDias: Math.max(1, Number($('rdPedidoVelho').value) || 60),
       corrigirFalta: $('rdCorrigir').checked
-    }).then(calcularERenderRadar);
+    }).then(gravou => {
+      // Só recalcula sobre uma carga que deu certo: depois de "O Radar NÃO
+      // foi calculado" (cotações ou notas não vieram), mexer num parâmetro
+      // calculava sem carteira e sem faturado — a sugestão inflada que a
+      // trava de carregarRadar existe para impedir. O parâmetro fica
+      // gravado e vale no próximo "⟳ Recarregar".
+      if(gravou && radarCarregado) calcularERenderRadar();
+    });
   }));
 
   // O resumo mora em partes (config/radarVendas + radarVendas_pN): o
@@ -8128,11 +8255,33 @@ Tupan</textarea>
       App.comAuth(() => exigirDb().collection('config').doc(RADAR_DOC + '_p' + (i + 1)).get()).then(d => d.exists ? d.data() : {})));
     return R.juntarResumo(m, partes);
   }
+  // Partes que SOBRARAM da importação anterior (a nova coube em menos).
+  // As regras não deixam apagar nada em `config` (allow delete: if false):
+  // o delete que havia aqui fazia o Firestore recusar o LOTE INTEIRO, e
+  // uma importação com menos partes que a anterior nunca entrava. Em vez
+  // de apagar, a parte que sobrou é regravada VAZIA, no mesmo formato das
+  // outras ({ json }): a leitura só vai até meta.partes e, mesmo que a
+  // lesse, '{}' não acrescenta produto nenhum (R.juntarResumo).
+  const PARTE_VAZIA_RADAR = { json: '{}' };
+  function partesSobrandoRadar(novas, antigas){
+    const sobram = [];
+    for(let n = novas + 1; n <= antigas; n++) sobram.push(n);
+    return sobram;
+  }
+  // Catalogo do Etiquetas (config/etiquetasProdutos): UM documento, com o
+  // mapa em texto JSON (porCodigoJson). Devolve o tamanho do texto quando
+  // ele passa do limite seguro para um documento do Firestore (1 MB, e
+  // acento ocupa mais de um byte); 0 = cabe.
+  const LIMITE_CATALOGO_ETQ = 900000;
+  function catalogoEtqGrandeDemais(doc){
+    const n = (doc && typeof doc.porCodigoJson === 'string') ? doc.porCodigoJson.length : 0;
+    return n > LIMITE_CATALOGO_ETQ ? n : 0;
+  }
   async function gravarResumoRadar(doc){
     const div = R.dividirResumo(doc);
     const db = exigirDb();
     const parte = (n) => db.collection('config').doc(RADAR_DOC + '_p' + n);
-    const antigas = (radarDoc && radarDoc.partes) || 0;
+    const sobram = partesSobrandoRadar(div.partes.length, (radarDoc && radarDoc.partes) || 0);
     // Partes + meta + limpeza das partes que sobraram, num LOTE so': ou
     // entra tudo ou nao entra nada. Gravando uma a uma (como antes), a
     // rede caindo depois da 1a parte deixava a parte nova misturada com
@@ -8144,7 +8293,7 @@ Tupan</textarea>
         const lote = db.batch();
         div.partes.forEach((p, i) => lote.set(parte(i + 1), p));
         lote.set(db.collection('config').doc(RADAR_DOC), div.meta);
-        for(let i = div.partes.length + 1; i <= antigas; i++) lote.delete(parte(i));
+        sobram.forEach(n => lote.set(parte(n), PARTE_VAZIA_RADAR));
         return lote.commit();
       });
       return Object.assign({}, doc, { partes: div.partes.length });
@@ -8155,8 +8304,10 @@ Tupan</textarea>
       await App.comAuth(() => parte(i + 1).set(div.partes[i]));
     }
     await App.comAuth(() => db.collection('config').doc(RADAR_DOC).set(div.meta));
-    for(let i = div.partes.length + 1; i <= antigas; i++){
-      await App.comAuth(() => parte(i).delete()).catch(() => {});
+    // A meta ja' entrou: esvaziar o que sobrou e' so' limpeza (ninguem le
+    // alem de meta.partes) — falha aqui nao desfaz a importacao.
+    for(const n of sobram){
+      await App.comAuth(() => parte(n).set(PARTE_VAZIA_RADAR)).catch(e => console.warn('radar: não consegui esvaziar a parte ' + n + ' que sobrou:', e));
     }
     return Object.assign({}, doc, { partes: div.partes.length });
   }
@@ -8207,7 +8358,10 @@ Tupan</textarea>
   let radarCarregando = null;
   function carregarRadar(forcar){
     if(!firestoreDb){ setRadarMsg('Firebase não conectado — configure na tela de Sincronização.'); return Promise.resolve(); }
-    if(radarCarregado && !forcar){ calcularERenderRadar(); return Promise.resolve(); }
+    // Reaproveita a carga da sessão — menos quando as cotações em memória
+    // não valem mais (cotação nova salva, login, troca de banco): aí o
+    // Radar relê, senão calcularia sem o pedido que acabou de ser salvo.
+    if(radarCarregado && !forcar && historicoEmMemoria()){ calcularERenderRadar(); return Promise.resolve(); }
     if(radarCarregando) return radarCarregando;
     radarCarregando = (async () => {
       setRadarMsg('Carregando vendas, cotações e notas...');
@@ -8216,7 +8370,9 @@ Tupan</textarea>
           lerResumoRadar(),
           lerParametrosRadar(),
           (produtosCache && produtosCache.length && !forcar) ? Promise.resolve() : atualizarListaSalvos(),
-          (historicoDocsCache.length && !forcar) ? Promise.resolve(true) : carregarHistorico(),
+          // Sem forcar, vale a memória da sessão (se há); o "⟳ Recarregar"
+          // do Radar e o login relêem as cotações do servidor.
+          (!forcar && historicoEmMemoria()) ? Promise.resolve(true) : carregarHistorico(!!forcar),
           carregarNotasEmitidas(!!forcar)
         ]);
         radarDoc = docVendas;
@@ -8260,7 +8416,7 @@ Tupan</textarea>
     $('rdPeriodo').disabled = periodo.doRelatorio;
     $('rdPeriodo').title = periodo.doRelatorio
       ? 'O relatório importado traz o período (' + periodo.dias + ' dias): este campo só vale para o relatório de vendas simples, que não traz as datas.'
-      : 'Dias de venda que o relatório importado cobre — muda a média por dia, a cobertura e a sugestão.';
+      : 'Dias de venda que o relatório importado cobre — muda a média por mês, a cobertura e a sugestão.';
     radarLinhas = R.calcularRadar({
       produtos: radarDoc.produtos, anterior: radarDoc.anterior, periodoDias: periodo.dias,
       fichas: fichasPorCodigo(), carteira: R.carteira(historicoDocsCache),
@@ -8281,7 +8437,8 @@ Tupan</textarea>
   function htmlChegando(l){
     const partes = [];
     if(l.ultimaCompra) partes.push('🛒 últ. compra ' + App.fmtData(l.ultimaCompra.em) + (l.ultimaCompra.qtd != null ? ' · ' + fmtQ(l.ultimaCompra.qtd) : '') + (l.ultimaCompra.preco != null ? ' · ' + brl(l.ultimaCompra.preco) : ''));
-    if(l.carteira) partes.push('📝 pedido ' + (l.carteira.em ? App.fmtData(l.carteira.em) : '') + ' · ' + fmtQ(l.carteira.qtd) + (l.carteira.fornecedor ? ' · ' + escapeHtml(l.carteira.fornecedor) : '') +
+    if(l.carteira) partes.push('📝 pedido ' + (l.carteira.em ? App.fmtData(l.carteira.em) : '') + ' · ' + fmtQ(l.carteira.qtd) +
+      (l.carteira.aberto > 0 && l.carteira.aberto < l.carteira.qtd ? ' (falta chegar ' + fmtQ(l.carteira.aberto) + ')' : '') + (l.carteira.fornecedor ? ' · ' + escapeHtml(l.carteira.fornecedor) : '') +
       (l.carteira.entregue ? ' <span style="color:var(--profit);">(entregue)</span>' : l.carteira.faturada ? ' <span style="color:var(--profit);">(faturado — atualize a cotação)</span>' : l.carteira.velho ? ' <span style="color:var(--loss);">(há ' + l.carteira.dias + ' dias sem nota — confira e atualize a cotação)</span>' : ''));
     if(l.faturado) partes.push('🧾 faturado ' + (l.faturado.em ? App.fmtData(l.faturado.em) : '') + ' · ' + fmtQ(l.faturado.qtd) + (l.faturado.numero ? ' · NF ' + escapeHtml(l.faturado.numero) : ''));
     if(l.recebido) partes.push('📦 recebido ' + (l.recebido.em ? App.fmtData(l.recebido.em) : '') + ' · ' + fmtQ(l.recebido.qtd));
@@ -8301,33 +8458,52 @@ Tupan</textarea>
     ].map(([a, rot, val, cls]) => '<button type="button" class="etq-kpi rd-kpi" data-aba="' + a + '" aria-pressed="' + (radarAba === a ? 'true' : 'false') + '"><span class="k-rot">' + rot + '</span><span class="k-val ' + cls + '">' + val + '</span></button>').join('');
     $('radarChips').querySelectorAll('.chip-filtro').forEach(b => b.setAttribute('aria-pressed', b.dataset.aba === radarAba ? 'true' : 'false'));
 
-    const lista = R.ordenar(R.filtrar(radarLinhas, { aba: radarAba, termos: App.termosDaBusca($('buscaRadar')) }), radarAba);
-    if(!lista.length){
+    const v = visaoDoRadar();
+    const lista = v.lista;
+    const btnFora = $('radarVerForaBtn');
+    // O botao so' existe quando ha' o que ele mostrar E a aba tem itens
+    // (aba vazia ja' mostra os de fora direto, sem clique).
+    btnFora.style.display = (v.fora.length && lista.length) ? '' : 'none';
+    btnFora.textContent = radarVerFora
+      ? '－ Ocultar os ' + v.fora.length + ' da busca que estão fora desta aba'
+      : '＋ Ver também ' + v.fora.length + ' produto(s) da busca fora desta aba (consultar estoque)';
+    if(!lista.length && !v.visiveis.length){
       $('radarLista').innerHTML = '';
       $('radarListaMsg').textContent = radarLinhas.length ? 'Nada nesta aba com esses filtros.' : '';
       return;
     }
-    $('radarListaMsg').textContent = lista.length + ' produto(s)';
+    const cortados = v.fora.length - v.visiveis.length;
+    $('radarListaMsg').textContent = !v.mostrar ? lista.length + ' produto(s)'
+      : lista.length + ' produto(s) nesta aba + ' + v.visiveis.length + ' fora dela' +
+        (cortados > 0 ? ' (mostrando os ' + v.visiveis.length + ' primeiros de ' + v.fora.length + ': refine a busca para ver os outros)' : '');
     const periodoDias = R.periodoDoRadar(radarDoc, radarParametros).dias;
-    const grupos = R.porFornecedor(lista);
+    const exibidos = lista.concat(v.visiveis);
+    const foraCods = new Set(v.visiveis.map(l => l.codigo));
+    const comReforco = abaComCotacaoRadar();
+    const grupos = R.porFornecedor(exibidos);
     const todosRecolhidos = grupos.length > 0 && grupos.every(g => radarRecolhidos.has(chaveGrupo(g.fornecedor)));
     $('radarRecolherTodos').textContent = todosRecolhidos ? '▾ Expandir todos' : '▸ Recolher todos';
-    $('radarLista').innerHTML = '<div class="tabela-rolavel"><table class="quote-table rd-tab"><thead><tr>' +
+    $('radarLista').innerHTML =
+      (!lista.length ? '<p class="nota-explicativa" style="display:block;">Nada nesta aba com essa busca. Abaixo, o que ela acha no restante do Radar' +
+        (comReforco ? ' — para reforçar o pedido, digite a quantidade e use "Criar cotação" do fornecedor' : '') + '.</p>' : '') +
+      '<div class="tabela-rolavel"><table class="quote-table rd-tab"><thead><tr>' +
       '<th>Produto</th><th class="num">Vendas (' + periodoDias + ' d)</th><th class="num">Estoque</th><th class="num">Cobertura</th><th>Chegando / histórico</th><th class="num">Sugestão</th><th>Ações</th>' +
-      '</tr></thead><tbody>' + blocosRadar(lista).map(bloco => (bloco.cabecalho || '') + bloco.linhas.map(l => {
+      '</tr></thead><tbody>' + blocosRadar(exibidos, foraCods).map(bloco => (bloco.cabecalho || '') + bloco.linhas.map(l => {
         const delta = l.estoqueAnterior != null ? l.estoque - l.estoqueAnterior : null;
-        return '<tr>' +
-          '<td><div class="prod">' + escapeHtml(l.nome) + '</div><div class="mono">' + escapeHtml(l.codigo) + (l.ean ? ' · ' + l.ean : '') + (l.naoRepor ? ' · não repor' : '') +
+        const fora = foraCods.has(l.codigo);
+        return '<tr' + (fora ? ' class="rd-fora"' : '') + '>' +
+          '<td><div class="prod">' + escapeHtml(l.nome) + (fora ? '<span class="rd-tag-fora" title="Não está na aba aberta: aparece porque bate com a busca">' + escapeHtml(situacaoNoRadar(l)) + '</span>' : '') + '</div><div class="mono">' + escapeHtml(l.codigo) + (l.ean ? ' · ' + l.ean : '') + (l.naoRepor ? ' · não repor' : '') +
             (l.eanRepetido ? ' · <span style="color:var(--loss);">barras repetido no cadastro</span>' : '') +
             (l.custo != null ? ' · custo ' + brl(l.custo) + (l.custoDe ? ' (' + l.custoDe + ')' : '') + (l.venda != null ? ' · venda ' + brl(l.venda) : '') : '') + '</div></td>' +
-          '<td class="num">' + fmtQ(l.vendas) + '<div class="mono">' + fmtQ(Math.round(l.mediaDia * 100) / 100) + '/dia' + (l.transacoes != null ? ' · ' + fmtQ(l.transacoes) + ' venda(s)' : '') + '</div>' +
-            (l.diasZerado > 0 ? '<div class="mono"' + (l.corrigida ? ' title="Média corrigida pela falta de estoque; dividindo pelo período todo seria ' + fmtQ(Math.round(l.mediaBruta * 100) / 100) + '/dia"' : '') + '>' + fmtQ(l.diasZerado) + ' d sem estoque' + (l.corrigida ? ' · média corrigida' : '') + '</div>' : '') +
+          '<td class="num">' + fmtQ(l.vendas) + '<div class="mono" title="Média de venda por mês' + (l.corrigida ? ', já corrigida pela falta de estoque' : '') + ' (' + fmtQ(Math.round(l.mediaDia * 100) / 100) + ' por dia)">' + fmtQ(Math.round(l.mediaMes * 100) / 100) + '/mês' + (l.transacoes != null ? ' · ' + fmtQ(l.transacoes) + ' venda(s)' : '') + '</div>' +
+            (l.diasZerado > 0 ? '<div class="mono"' + (l.corrigida ? ' title="Média corrigida pela falta de estoque; dividindo pelo período todo seria ' + fmtQ(Math.round(l.mediaMesBruta * 100) / 100) + '/mês"' : '') + '>' + fmtQ(l.diasZerado) + ' d sem estoque' + (l.corrigida ? ' · média corrigida' : '') + '</div>' : '') +
             (l.concentrada ? '<div class="mono" style="color:var(--loss);">venda concentrada</div>' : '') + '</td>' +
           '<td class="num"><b>' + fmtQ(l.estoque) + '</b>' + (delta != null && delta !== 0 ? '<div class="mono">' + (delta > 0 ? '+' : '') + fmtQ(delta) + ' desde ' + App.fmtData(radarDoc.anteriorEm) + '</div>' : '') +
             (l.zeradoHa > 0 ? '<div class="mono" style="color:var(--loss);">zerado há ' + fmtQ(l.zeradoHa) + (l.zeradoHa >= periodoDias ? '+' : '') + ' d</div>' : '') + '</td>' +
           '<td class="num">' + (l.coberturaDias == null ? '<span class="mono">sem venda</span>' : l.coberturaDias + ' d') + '</td>' +
           '<td>' + htmlChegando(l) + '</td>' +
-          '<td class="num">' + (l.sugestao > 0 ? '<b>' + fmtQ(l.sugestao) + '</b>' + (l.valorSugestao != null ? '<div class="mono">' + brl(l.valorSugestao) + '</div>' : '') : '—') + '</td>' +
+          '<td class="num">' + (l.sugestao > 0 ? '<b>' + fmtQ(l.sugestao) + '</b>' + (l.valorSugestao != null ? '<div class="mono">' + brl(l.valorSugestao) + '</div>' : '') : '—') +
+            (fora && comReforco ? '<div><input type="number" class="rd-reforco" min="0" step="any" inputmode="decimal" data-rd-reforco="' + escapeHtml(l.codigo) + '" value="' + (radarReforco[l.codigo] > 0 ? radarReforco[l.codigo] : '') + '" placeholder="reforço" aria-label="Quantidade de ' + escapeHtml(l.nome) + ' para reforçar a cotação" title="Quantidade para incluir este produto na cotação do fornecedor"></div>' : '') + '</td>' +
           '<td style="white-space:nowrap;">' + (l.flags.pedidoFeito
             ? '<button type="button" class="btn secondary mini" data-rd="desfazer" data-codigo="' + escapeHtml(l.codigo) + '">↩ Desfazer</button>'
             : (l.sugestao > 0 ? '<button type="button" class="btn secondary mini" data-rd="pedido" data-codigo="' + escapeHtml(l.codigo) + '">✔ Pedido feito</button>' : '')) +
@@ -8335,30 +8511,104 @@ Tupan</textarea>
         '</tr>';
       }).join('')).join('') + '</tbody></table></div>';
   }
+  // Entra numa cotacao criada pelo Radar: tem sugestao de compra e nao
+  // esta' marcado como "pedido feito" (em Comprar e Conferir a marca ja'
+  // tira o produto da aba; em Em falta ele continua na lista, mas pedir
+  // de novo o que ja' foi pedido nao e' o que o botao promete).
+  function itemCotavelRadar(l){
+    return !!l && l.sugestao > 0 && !(l.flags && l.flags.pedidoFeito);
+  }
   // Comprar e Conferir saem por fornecedor, como o relatorio do Etiquetas:
   // uma linha de cabecalho com o fornecedor, quantos itens e o valor, e os
   // produtos dele abaixo, em todas as abas. "Criar cotacao" so' onde ha'
-  // sugestao de compra (Comprar e Conferir).
-  function blocosRadar(lista){
-    const comCotacao = radarAba === 'comprar' || radarAba === 'conferir';
+  // sugestao de compra: Comprar, Conferir e Em falta (a fila mais urgente
+  // — antes era preciso trocar de aba para cotar o que esta' zerado). O
+  // botao leva so' os itens cotaveis (itemCotavelRadar); se a busca
+  // deixar o fornecedor sem nenhum, vale o aviso "Nada a cotar".
+  // `foraCods` (opcional): codigos dos produtos que estao na lista so'
+  // porque batem com a busca, FORA da aba aberta (visaoDoRadar). Eles vao
+  // depois dos da aba, em ordem de nome, e nao entram no valor do grupo.
+  function blocosRadar(lista, foraCods){
+    const abaComCotacao = abaComCotacaoRadar();
+    const ehFora = (l) => !!(foraCods && foraCods.has(l.codigo));
     return R.porFornecedor(lista).map(g => {
       const recolhido = radarRecolhidos.has(chaveGrupo(g.fornecedor));
+      const daAba = g.linhas.filter(l => !ehFora(l)), deFora = g.linhas.filter(ehFora);
+      // Na aba Em falta nem todo produto tem o que comprar (ja' pedido, a
+      // caminho, abaixo da compra minima): o botao so' aparece no
+      // fornecedor que tem ao menos um item cotavel (itemCotavelRadar) —
+      // ou um produto de fora da aba, que pode receber quantidade de reforco.
+      const comCotacao = abaComCotacao && (daAba.some(itemCotavelRadar) || deFora.length > 0);
+      const valor = daAba.reduce((s, l) => s + (l.valorSugestao || 0), 0);
       return {
-        cabecalho: '<tr class="rd-forn-cab' + (recolhido ? ' recolhido' : '') + '" data-rd-grupo="' + escapeHtml(g.fornecedor) + '" title="Clique para ' + (recolhido ? 'expandir' : 'recolher') + ' os produtos"><td colspan="7"><span class="rd-seta">▾</span><b>' + escapeHtml(g.fornecedor) + '</b> <span class="mono">· ' + g.itens + ' produto(s)' + (comCotacao && g.valor ? ' · ' + brl(g.valor) : '') + '</span>' +
+        cabecalho: '<tr class="rd-forn-cab' + (recolhido ? ' recolhido' : '') + '" data-rd-grupo="' + escapeHtml(g.fornecedor) + '" title="Clique para ' + (recolhido ? 'expandir' : 'recolher') + ' os produtos"><td colspan="7"><span class="rd-seta">▾</span><b>' + escapeHtml(g.fornecedor) + '</b> <span class="mono">· ' + daAba.length + ' produto(s)' +
+          (deFora.length ? ' + ' + deFora.length + ' fora da aba' : '') + (comCotacao && valor ? ' · ' + brl(valor) : '') + '</span>' +
           (comCotacao ? ' <button type="button" class="btn secondary mini" data-rd-cotacao="' + escapeHtml(g.fornecedor) + '" title="Abre a Cotação com estes produtos e quantidades já preenchidos">📝 Criar cotação</button>' : '') + '</td></tr>',
-        linhas: recolhido ? [] : R.ordenar(g.linhas, radarAba)
+        linhas: recolhido ? [] : R.ordenar(daAba, radarAba).concat(deFora)
       };
     });
   }
+
+  // ── Consulta de estoque: o que a busca acha FORA da aba aberta ──
+  // Cada aba do Radar so' lista quem tem aquela pendencia; produto sem
+  // pendencia nenhuma so' aparecia em "Todos". Com um termo na busca, a
+  // tela passa a oferecer tambem os produtos que batem com ele nas outras
+  // situacoes (botao "＋ Ver tambem..."; com a aba vazia eles aparecem
+  // direto). Nas abas que criam cotacao (Comprar, Conferir, Em falta)
+  // cada um ganha um campo "reforco": a quantidade digitada entra na
+  // cotacao do fornecedor junto com as sugestoes.
+  const RD_MAX_FORA = 200;  // a busca de uma letra acharia milhares: corta e pede para refinar
+  let radarVerFora = false;
+  const radarReforco = {};  // codigo -> quantidade de reforco (so' nesta sessao)
+  function abaComCotacaoRadar(){ return radarAba === 'comprar' || radarAba === 'conferir' || radarAba === 'emFalta'; }
+  // Puro: { lista (a aba), fora (batem com a busca, fora da aba, por nome),
+  //         mostrar, visiveis (os de fora que vao para a tela) }
+  function separarForaDaAba(linhas, aba, termos, verFora, maxFora){
+    termos = (termos || []).filter(Boolean);
+    const lista = R.ordenar(R.filtrar(linhas, { aba: aba, termos: termos }), aba);
+    let fora = [];
+    if(termos.length && aba !== 'todos'){
+      const naAba = new Set(lista.map(l => l.codigo));
+      fora = R.filtrar(linhas, { aba: 'todos', termos: termos }).filter(l => !naAba.has(l.codigo))
+        .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+    }
+    const mostrar = fora.length > 0 && (verFora || !lista.length);
+    return { lista: lista, fora: fora, mostrar: mostrar, visiveis: mostrar ? fora.slice(0, maxFora) : [] };
+  }
+  function visaoDoRadar(){
+    return separarForaDaAba(radarLinhas, radarAba, App.termosDaBusca($('buscaRadar')), radarVerFora, RD_MAX_FORA);
+  }
+  // Em que situacao do Radar o produto de fora da aba esta' (o selo ao lado do nome).
+  function situacaoNoRadar(l){
+    const f = l.flags || {};
+    const onde = ['comprar', 'emFalta', 'conferir', 'chegando', 'baixoGiro', 'pedidoAntigo', 'pedidoFeito']
+      .filter(k => f[k]).map(k => R.ABAS[k].rotulo.toLowerCase());
+    return onde.length ? 'em: ' + onde.join(', ') : 'sem pendência';
+  }
+  $('radarVerForaBtn').addEventListener('click', () => { radarVerFora = !radarVerFora; renderRadar(); });
+  // Guarda a quantidade sem redesenhar a lista: redesenhar tiraria o foco
+  // de quem esta' preenchendo um campo depois do outro.
+  App.delegar($('radarLista'), 'change', '[data-rd-reforco]', (inp) => {
+    const q = Number(inp.value);
+    if(q > 0) radarReforco[inp.dataset.rdReforco] = q;
+    else { delete radarReforco[inp.dataset.rdReforco]; inp.value = ''; }
+  });
   // O pedido nasce de uma cotacao: o Radar abre a Cotacao do fornecedor
   // com os produtos da fila, a sugestao como quantidade e o custo da
   // ultima compra como preco esperado. Dali, salvar -> Pedido feito ->
   // a nota chega e o status anda sozinho.
   App.delegar($('radarLista'), 'click', '[data-rd-cotacao]', async (b) => {
     const forn = b.dataset.rdCotacao;
-    const lista = R.ordenar(R.filtrar(radarLinhas, { aba: radarAba, termos: App.termosDaBusca($('buscaRadar')) }), radarAba)
-      .filter(l => (l.fornecedor || 'Sem fornecedor') === forn && l.sugestao > 0);
-    if(!lista.length){ App.toast('Nada a cotar deste fornecedor.', 'info'); return; }
+    const doForn = (l) => (l.fornecedor || 'Sem fornecedor') === forn;
+    const v = visaoDoRadar();
+    const sugeridos = v.lista.filter(l => doForn(l) && itemCotavelRadar(l));
+    // Reforco: produto de fora da aba, na tela agora, com quantidade digitada.
+    const reforcos = v.visiveis.filter(l => doForn(l) && radarReforco[l.codigo] > 0);
+    const lista = sugeridos.map(l => ({ l: l, qtd: l.sugestao })).concat(reforcos.map(l => ({ l: l, qtd: radarReforco[l.codigo] })));
+    if(!lista.length){
+      App.toast(v.visiveis.some(doForn) ? 'Nada a cotar deste fornecedor: digite a quantidade no campo "reforço" dos produtos que quer pedir.' : 'Nada a cotar deste fornecedor.', 'info');
+      return;
+    }
     // A aba Cotação é uma só: montar esta apaga o que estiver lá. Com
     // uma comparação não salva ou uma cotação em edição, pergunta antes.
     if(ultimosResultados.length){
@@ -8374,7 +8624,8 @@ Tupan</textarea>
     const nomeForn = /^Sem fornecedor/.test(forn) ? '' : forn;
     $('fornecedorCotacao').value = nomeForn;
     $('fornecedorProdutos').value = nomeForn;
-    ultimosEsperados = lista.map(l => ({ codigo: l.codigo, produto: l.nome, quantidade: l.sugestao, precoEsperado: l.custo }));
+    ultimosEsperados = lista.map(x => ({ codigo: x.l.codigo, produto: x.l.nome, quantidade: x.qtd, precoEsperado: x.l.custo }));
+    reforcos.forEach(l => { delete radarReforco[l.codigo]; });
     ultimosRecebidos = [];
     ultimosResultados = ultimosEsperados.map(exp => construirResultado(exp, null, -1));
     produtosCotacaoSalvos = new Set();
@@ -8386,7 +8637,8 @@ Tupan</textarea>
     $('addProdutosCard').style.display = 'block';
     renderListaLote();
     popularSelectIndividual();
-    $('cotacaoMsg').textContent = 'Cotação montada pelo Radar: ' + lista.length + ' produto(s) de ' + forn + ', quantidade = sugestão, preço = última compra. Ajuste e salve; depois marque "Pedido feito".';
+    $('cotacaoMsg').textContent = 'Cotação montada pelo Radar: ' + lista.length + ' produto(s) de ' + forn + ', quantidade = sugestão, preço = última compra' +
+      (reforcos.length ? ' (' + reforcos.length + ' de reforço, com a quantidade que você digitou)' : '') + '. Ajuste e salve; depois marque "Pedido feito".';
     mostrarViewCotacao();
   });
   const irParaAbaRadar = (a) => { radarAba = a; renderRadar(); };
@@ -8398,7 +8650,8 @@ Tupan</textarea>
     renderRadar();
   });
   $('radarRecolherTodos').addEventListener('click', () => {
-    const grupos = R.porFornecedor(R.filtrar(radarLinhas, { aba: radarAba, termos: App.termosDaBusca($('buscaRadar')) }));
+    const v = visaoDoRadar();
+    const grupos = R.porFornecedor(v.lista.concat(v.visiveis));
     const todos = grupos.length > 0 && grupos.every(g => radarRecolhidos.has(chaveGrupo(g.fornecedor)));
     grupos.forEach(g => { if(todos) radarRecolhidos.delete(chaveGrupo(g.fornecedor)); else radarRecolhidos.add(chaveGrupo(g.fornecedor)); });
     renderRadar();
@@ -8488,11 +8741,17 @@ Tupan</textarea>
       const matriz = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: null });
       const lido = R.lerPlanilhaVendas(matriz);
       if(!lido.itens.length){ setRadarMsg(lido.problemas.join(' · ') || 'A planilha está vazia.'); return; }
+      // "Corrigir pela falta" marcado e o relatório sem as colunas de dias
+      // zerado: a caixa não tem efeito nenhum, e nada na tela dizia isso.
+      // Tolerante de propósito: só avisa com o `false` explícito do núcleo
+      // (temDiasZerado ausente = núcleo antigo em cache: não afirma nada).
+      const semDiasZerado = lido.temDiasZerado === false && $('rdCorrigir').checked;
       const ok = await App.confirmar({ titulo: 'Importar vendas e estoque', mensagem: lido.itens.length + ' produto(s) em ' + arq.name +
         (lido.problemas.length ? '\n' + lido.problemas.length + ' linha(s) com problema: ' + lido.problemas.slice(0, 3).join('; ') : '') +
         '\n\nPeríodo das vendas: ' + (lido.periodo ? lido.periodo.dias + ' dias (' + App.fmtData(lido.periodo.ini) + ' a ' + App.fmtData(lido.periodo.fim) + ', lido do relatório)' : radarParametros.periodoDias + ' dias (ajuste em "Período do relatório" se for outro)') +
         (lido.completo ? '' : '\nRelatório de vendas simples: sem fornecedor, última compra e vendas feitas.') +
-        '\nSubstitui a importação anterior e atualiza o estoque dos pisos no Etiquetas.', confirmar: 'Importar' });
+        (semDiasZerado ? '\n\n⚠ Este relatório NÃO trouxe as colunas de dias zerado ("Dias Zerado" / "Zerado Há"). "Corrigir pela falta" está marcado, mas a média NÃO será corrigida e a aba Em falta fica sem o "zerado há" — para isso, importe o relatório Compras Radar.' : '') +
+        '\n' + (semDiasZerado ? '\n' : '') + 'Substitui a importação anterior e atualiza o estoque dos pisos no Etiquetas.', confirmar: 'Importar' });
       if(!ok){ setRadarMsg(''); return; }
       if(!radarCarregado) await carregarRadar(false);
       const hoje = App.hojeISO();
@@ -8505,11 +8764,22 @@ Tupan</textarea>
         // Com o estado das notas junto: nota CANCELADA nao prova que o
         // produto e' piso (o nucleo pula a nota cancelada).
         const r = R.pisosParaEtiquetas(lido.itens, cat.exists ? cat.data() : null, R.eansComNcm(notasEmitidasCache || [], ['6907'], notasInfoPorChave), hoje);
-        if(r.doc.qtd){
+        // O catalogo e' UM documento (texto JSON) e o Firestore nao aceita
+        // documento acima de 1 MB: perto disso a gravacao falhava com o erro
+        // generico do banco. Agora nao grava e diz o motivo — as vendas
+        // ja' entraram; so' o estoque das etiquetas fica como estava.
+        const tamanhoEtq = catalogoEtqGrandeDemais(r.doc);
+        if(tamanhoEtq){
+          resumoEtq = ' · ⚠ Etiquetas NÃO atualizado: o catálogo de pisos ficou grande demais para um documento do banco (' +
+            tamanhoEtq.toLocaleString('pt-BR') + ' caracteres; o limite seguro é ' + LIMITE_CATALOGO_ETQ.toLocaleString('pt-BR') + '). O estoque das etiquetas segue o da importação anterior';
+          App.toastErro('Etiquetas não atualizado', 'O catálogo de pisos passou do tamanho que cabe num documento do banco. As vendas e o estoque do Radar foram importados normalmente.');
+        } else if(r.doc.qtd){
           await App.comAuth(() => exigirDb().collection('config').doc(CATALOGO_ETQ).set(r.doc));
           resumoEtq = ' · Etiquetas: ' + r.atualizados + ' piso(s) com estoque atualizado' + (r.novos ? ', ' + r.novos + ' novo(s) pela nota' : '');
         }
       }catch(e){ console.error('catálogo do Etiquetas:', e); resumoEtq = ' · não consegui atualizar o Etiquetas: ' + App.erroDe(e); }
+      // O mesmo aviso da confirmacao fica na linha de status depois de importar.
+      if(semDiasZerado) resumoEtq += ' · ⚠ relatório sem as colunas de dias zerado: a média não foi corrigida pela falta';
       App.toast('Vendas importadas: ' + lido.itens.length + ' produtos.' + resumoEtq, 'ok');
       // Se as cotacoes ou as notas nao carregaram (carregarRadar avisou),
       // a importacao vale, mas a sugestao NAO e' calculada com zero.
@@ -8540,8 +8810,11 @@ Tupan</textarea>
     // Antes do histórico: é a lista de produtos que traz os preços de
     // venda que a coluna "Venda" e a margem mostram.
     await atualizarListaSalvos();
+    // Entrou (ou trocou de conta): o que estava em memória não vale mais —
+    // o Histórico relê agora, ou na próxima vez que a aba for aberta.
+    historicoDocsDb = null;
     if(router.atual() === 'Painel') carregarPainel(true);
-    if(router.atual() === 'Historico') carregarHistorico();
+    if(router.atual() === 'Historico') carregarHistorico(true);
     if(router.atual() === 'Concorrentes'){ carregarHistoricoConcorrentes(true); renderLotePlanilha(); }
     if(router.atual() === 'Notas') carregarNotasEmitidas(true);
     if(router.atual() === 'Fiscal') carregarFiscal(true);

@@ -130,6 +130,44 @@ conferir('parseDinheiroBR positivo com milhar nao muda', App.parseDinheiroBR('R$
 conferir('parseNumeroBR NaN e nulo', App.parseNumeroBR(NaN), null);
 conferir('parseNumeroBR Infinity e nulo', App.parseNumeroBR(Infinity), null);
 conferir('parseDinheiroBR NaN e nulo', App.parseDinheiroBR(NaN), null);
+// Auditoria de 30/12/2026: texto depois do numero nao pode mudar a
+// grandeza. A unidade e' ignorada; qualquer outra sobra e' null.
+conferir('parseNumeroBR com unidade depois: le so o numero',
+  ['150,00 reais', '89,90 m²', '12,5%', '10,00 un', '0,325kg', '120,50 m2', '1.234,56 CR', '1.234,56 D', '1.234,56.', 'R$ 45,90/m²', '3 m3', '7 cx.', '12,5 % a.m.'].map(App.parseNumeroBR),
+  [150, 89.9, 12.5, 10, 0.325, 120.5, 1234.56, 1234.56, 1234.56, 45.9, 3, 7, 12.5]);
+conferir('parseNumeroBR com unidade e sinal', [App.parseNumeroBR('-89,90 m²'), App.parseNumeroBR('-R$ 5,00 un'), App.parseNumeroBR('+12,5%')], [-89.9, -5, 12.5]);
+conferir('parseNumeroBR: sobra que nao e unidade devolve null (nunca o comeco do texto)',
+  ['5-3', '60x60', '10 a 12', '2026-12-30', '1.2.3', '1..2', '1,2,3', '12,34.5', '12.34,56', '0x10', 'Infinity', '1e5abc', '3 cx c/ 2,5', '5 m4', '5 m22'].map(App.parseNumeroBR),
+  [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]);
+conferir('parseNumeroBR: espaco entre grupos de tres digitos e milhar; fora disso e null',
+  ['1 234,56', '6 470 000', '1 234', '1\u00A0234,5', '1 234.56', '12 34', '1 234.567', '1 23 456'].map(App.parseNumeroBR),
+  [1234.56, 6470000, 1234, 1234.5, 1234.56, null, null, null]);
+conferir('parseNumeroBR: o que ja era lido continua igual',
+  ['5,', '5.', ',5', '.5', '1,234.56', '1e-7', '1E3', '+5', '0', '007'].map(App.parseNumeroBR), [5, 5, 0.5, 0.5, 1234.56, 1e-7, 1000, 5, 0, 7]);
+conferir('parseDinheiroBR com unidade: o milhar e julgado no numero',
+  ['25.000 reais', '25.000,00 reais', 'R$ 1.500 un', '150,00 reais', '89,90 m²', '-25.000 reais', '1 234,56', '1.234,56 CR'].map(App.parseDinheiroBR),
+  [25000, 25000, 1500, 150, 89.9, -25000, 1234.56, 1234.56]);
+conferir('parseDinheiroBR: sobra que nao e unidade devolve null', ['5-3', '25.000 x 2', '1,2,3'].map(App.parseDinheiroBR), [null, null, null]);
+
+// dataDeCelula: dia/mes com um digito valem; data que nao existe e' null.
+conferir('dataDeCelula: dd/mm/aaaa, d/m/aaaa, ISO, Date e serial do Excel',
+  [App.dataDeCelula('05/11/2026'), App.dataDeCelula('5/11/2026'), App.dataDeCelula('5/1/2026'), App.dataDeCelula(' 2026-11-05 '),
+   App.dataDeCelula('2026-11-05T10:00:00'), App.dataDeCelula(new Date(2026, 10, 5)), App.dataDeCelula(46331)],
+  ['2026-11-05', '2026-11-05', '2026-01-05', '2026-11-05', '2026-11-05', '2026-11-05', '2026-11-05']);
+conferir('dataDeCelula: data impossivel e lixo -> null (29/02 so em ano bissexto)',
+  [App.dataDeCelula('31/02/2026'), App.dataDeCelula('2026-02-31'), App.dataDeCelula('00/01/2026'), App.dataDeCelula('15/13/2026'),
+   App.dataDeCelula('29/02/2026'), App.dataDeCelula('29/02/2028'), App.dataDeCelula('5/11/26'), App.dataDeCelula('abc'), App.dataDeCelula(''), App.dataDeCelula(null)],
+  [null, null, null, null, null, '2028-02-29', null, null, null, null]);
+
+// safeUrl: endereco sem esquema nao pode virar link para dentro do app.
+conferir('safeUrl: o que tem cara de dominio ganha https://',
+  [App.safeUrl('www.loja.com.br/x'), App.safeUrl('loja.com.br/produto?id=1'), App.safeUrl('loja.com.br'), App.safeUrl('WWW.Loja.Com'), App.safeUrl('sub.loja.xyz/p'), App.safeUrl('loja.com:8080/x')],
+  ['https://www.loja.com.br/x', 'https://loja.com.br/produto?id=1', 'https://loja.com.br/', 'https://www.loja.com/', 'https://sub.loja.xyz/p', 'https://loja.com:8080/x']);
+conferir('safeUrl: caminho relativo, //host, arquivo solto e texto qualquer -> vazio (nada resolvido contra a pagina)',
+  [App.safeUrl('produto/123'), App.safeUrl('/produto/123'), App.safeUrl('#topo'), App.safeUrl('?a=1'), App.safeUrl('//loja.com/x'), App.safeUrl('arquivo.pdf'),
+   App.safeUrl('nao informado'), App.safeUrl('java.script:alert(1)'), App.safeUrl('a.b@evil.com'), App.safeUrl('ftp://loja.com/x'), App.safeUrl('http://')],
+  ['', '', '', '', '', '', '', '', '', '', '']);
+conferir('safeUrl: http e https absolutos passam como estao', [App.safeUrl('http://loja.com/a b'), App.safeUrl(' HTTPS://Loja.com/P?q=1#x ')], ['http://loja.com/a%20b', 'https://loja.com/P?q=1#x']);
 conferir('somarDias vira o mes', App.somarDias('2026-01-31', 1), '2026-02-01');
 conferir('somarDias ano bissexto', App.somarDias('2028-02-28', 1), '2028-02-29');
 conferir('somarDias nao bissexto', App.somarDias('2026-02-28', 1), '2026-03-01');
@@ -1005,6 +1043,40 @@ assincrono('gravarCarimbado: grava com carimbo e se ajusta as regras que estiver
     { rotas: App.rotasDeFrete([{ fretes: { c1: { cte: '1', cnpj: '1', transportadora: '<i>T', valor: 5, valorCte: 5, pesoCteKg: 1000, origem: '<b>A/RN', destino: "D'AVILA/BA" } } }]) });
   conferir('linhaFrete: rota e transportadora da lista saem escapadas',
     [/<b>|<i>/.test(rotaXss), /&lt;B&gt;A\/RN → D&#39;AVILA\/BA/.test(rotaXss)], [false, true]);
+
+  // ── Auditoria de 30/12/2026 ──
+  const AB = { origem: 'A/RN', destino: 'B/PE' };
+  const cteR = (o) => Object.assign({ notas: 1, pesoCteKg: 1000 }, AB, o);
+  // "Ultimo" com duas emissoes no mesmo dia: a ordem das notas nao decide.
+  const e1 = { fretes: { c1: cteR({ cte: '1', numero: '9', transportadora: 'T', cnpj: '5', emissao: '2026-12-10', valor: 100, valorCte: 100 }) } };
+  const e2 = { fretes: { c2: cteR({ cte: '2', numero: '10', transportadora: 'T', cnpj: '5', emissao: '2026-12-10', valor: 200, valorCte: 200 }) } };
+  const linhaAB = (ns) => App.rotasDeFrete(ns)['A/RN → B/PE'];
+  conferir('rotasDeFrete: no empate de emissao, "ultimo" e o CT-e de maior numero (10 > 9), em qualquer ordem das notas',
+    [linhaAB([e1, e2])[0].ultimoPorTon, linhaAB([e2, e1])[0].ultimoPorTon, JSON.stringify(linhaAB([e1, e2])) === JSON.stringify(linhaAB([e2, e1]))], [200, 200, true]);
+  // O mesmo CT-e gravado com o campo `cte` numa nota e sem ele na outra.
+  const semCampo = { fretes: { c777: cteR({ numero: '7', transportadora: 'T', cnpj: '5', emissao: '2026-12-01', valor: 50, valorCte: 100 }) } };
+  const comCampo = { fretes: { c777: cteR({ cte: '777', numero: '7', transportadora: 'T', cnpj: '5', emissao: '2026-12-01', valor: 50, valorCte: 100 }) } };
+  conferir('rotasDeFrete: CT-e com e sem o campo cte conta UMA vez (mesmo id de freteDaNota)',
+    [linhaAB([semCampo, comCampo])[0].ctes, linhaAB([comCampo, semCampo])[0].ids, App.freteDaNota(semCampo).ctes[0].cte], [1, ['777'], '777']);
+  // A mesma transportadora com CNPJ num CT-e e sem CNPJ em outro.
+  const comCnpj = { fretes: { c1: cteR({ cte: '1', numero: '1', transportadora: 'TF Transportes', cnpj: '30.021.446/0001-63', emissao: '2026-12-01', valor: 100, valorCte: 100 }) } };
+  const semCnpj = { fretes: { c2: cteR({ cte: '2', numero: '2', transportadora: 'TF  TRANSPORTES', emissao: '2026-12-05', valor: 120, valorCte: 120 }) } };
+  const outroCnpj = { fretes: { c3: cteR({ cte: '3', numero: '3', transportadora: 'TF TRANSPORTES', cnpj: '99', emissao: '2026-12-06', valor: 300, valorCte: 300 }) } };
+  conferir('rotasDeFrete: transportadora com e sem CNPJ fica na mesma linha (com o CNPJ)',
+    [linhaAB([comCnpj, semCnpj]).map(t => [t.cnpj, t.ctes, t.porTon]), linhaAB([semCnpj, comCnpj]).map(t => [t.cnpj, t.ctes, t.porTon])],
+    [[['30021446000163', 2, 110]], [['30021446000163', 2, 110]]]);
+  conferir('rotasDeFrete: mesmo nome com dois CNPJ diferentes segue separado, e o CT-e sem CNPJ nao e dado a nenhum dos dois',
+    linhaAB([comCnpj, semCnpj, outroCnpj]).map(t => [t.cnpj, t.ctes]), [['30021446000163', 1], ['', 1], ['99', 1]]);
+  conferir('linhaFrete: a nota do CT-e sem CNPJ acha a propria transportadora na linha juntada',
+    /<td>TF  TRANSPORTES ◀ desta nota<\/td>/.test(App.linhaFrete(Object.assign({ valorTotal: 1000 }, semCnpj), { rotas: App.rotasDeFrete([comCnpj, semCnpj]) })), true);
+  // Unidade: M2 e M² sao a mesma coisa.
+  const puM = App.fretePorUnidade(notasRota[0], [{ codigo: 'X', un: 'M2', qtd: 100 }, { codigo: 'Y', un: 'M²', qtd: 50 }, { codigo: 'Z', un: 'm2.', qtd: 50 }]);
+  conferir('fretePorUnidade: "M2", "M²" e "m2." somam (mostra a primeira grafia); M2 com CX continua misturado',
+    [puM && puM.un, puM && puM.qtd, App.fretePorUnidade(notasRota[0], [{ un: 'M²', qtd: 1 }, { un: 'CX', qtd: 1 }])], ['M2', 200, null]);
+  // CT-e dividido sem o valor do CT-e inteiro gravado.
+  const semValorCte = App.linhaFrete({ valorTotal: 100, fretes: { c1: { numero: '1', valor: 5, notas: 3, rateio: 'peso' } } });
+  conferir('linhaFrete: sem valorCte nao escreve "R$ 0,00" — so "parte desta nota no CT-e, rateado por peso entre 3 notas"',
+    [/R\$\s0,00/.test(semValorCte), /parte desta nota no CT-e, rateado por peso entre 3 notas/.test(semValorCte)], [false, true]);
 
   // Nome de transportadora vem de XML de terceiro: tem de sair escapado.
   const xss = { valorTotal: 100, fretes: { c1: { numero: '<b>1', transportadora: '<img src=x onerror=alert(1)> "Y', emissao: '2026-12-01', valor: 5 } } };

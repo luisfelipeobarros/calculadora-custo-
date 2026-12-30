@@ -42,6 +42,24 @@
   // revestimento ceramico, porcelanato) — a coluna Ordem_Classe do relatorio.
   var CLASSES_PISOS = ['10000', '10016', '10002'];
   var DIAS_PEDIDO_FEITO = 60; // marca manual "pedido feito" expira depois disto
+  // Pedido x nota: faltando ate' 3% da quantidade pedida, o pedido conta
+  // como atendido por inteiro. Piso e revestimento sao pedidos em m2 e
+  // faturados em caixas fechadas: pedir 100 m2 e vir 99,84 e' a entrega
+  // completa, nao um faturamento parcial com 0,16 m2 "a caminho" (que
+  // ficava em carteira e, 60 dias depois, caia em Pedido antigo).
+  var TOLERANCIA_PARCIAL = 0.03;
+  function folgaDoPedido(qtdPedida) { return Math.max(0.001, TOLERANCIA_PARCIAL * (Number(qtdPedida) || 0)); }
+  // Media por MES: e' o que a tela mostra (a conta da sugestao continua
+  // por dia). O relatorio costuma fechar em meses redondos — 91 dias sao
+  // 3 meses — e ai' a media e' a venda dividida pelo numero de meses
+  // (528 em 3 meses = 176/mes, a conta que se faz de cabeca). Periodo que
+  // nao fecha em meses (45 dias) usa o mes medio do ano.
+  var DIAS_MES_MEDIO = 365.25 / 12;
+  function diasDoMes(periodoDias) {
+    var p = Number(periodoDias) || 0;
+    var meses = Math.round(p / DIAS_MES_MEDIO);
+    return (meses >= 1 && Math.abs(p - meses * DIAS_MES_MEDIO) <= 3) ? p / meses : DIAS_MES_MEDIO;
+  }
 
   /* ------------------------------------------------------------
      1. Leitura do relatorio de vendas
@@ -59,7 +77,9 @@
     custo: /^c\.? ?nf-?e|^custo|^preco (de )?compra/, transacoes: /^qtd\.? ?vendas feitas|^vendas feitas|^transacoes/,
     // Relatorio "Compras Radar" (23/12/2026): dias do periodo que fecharam
     // sem estoque, e ha' quantos dias seguidos esta' zerado (ate' ontem).
-    diasZerado: /^dias zerad/, zeradoHa: /^zerado ha/
+    // Com espaco, sublinhado ou colado ("Dias Zerado", "Dias_Zerado"),
+    // como Data_Inicial e Ordem_Classe do mesmo relatorio.
+    diasZerado: /^dias[ _]?zerad/, zeradoHa: /^zerado[ _]?ha/
   };
 
   // matriz: linhas da planilha. Devolve { itens, problemas }.
@@ -115,7 +135,9 @@
       itens.push(it);
     });
     if (completo && !periodo) problemas.push('colunas Data_Inicial/Data_Final sem data legível: o período fica o configurado');
-    return { itens: itens, problemas: problemas, periodo: periodo, completo: completo };
+    // temDiasZerado: o relatorio trouxe a coluna "Dias Zerado" — sem ela a
+    // media nao e' corrigida pela falta, e a tela pode avisar.
+    return { itens: itens, problemas: problemas, periodo: periodo, completo: completo, temDiasZerado: pos.diasZerado != null };
   }
 
   // Documento compacto a gravar (config/radarVendas). `atual` e' o
@@ -196,13 +218,30 @@
   // `em` e' a data em que o item virou pedido (pedidoEm); cotacao antiga
   // sem isso usa a data da cotacao. `restante` e' a parte de `qtd` que
   // veio de pedidos faturados parcialmente (o que ainda falta vir).
+  //
+  // `notasUsadas` { chave da nota: quantidade } e' o que os itens de
+  // cotacao do produto (em qualquer status) JA' tem casado de cada nota:
+  // essa parte da nota tem dono e nao pode dar baixa em outro pedido do
+  // mesmo produto (ver calcularRadar). Casamento antigo, sem a quantidade
+  // gravada, fica com a nota inteira (Infinity).
   function carteira(cotacoes) {
-    var mapa = {};
+    var mapa = {}, usadas = {};
     (cotacoes || []).forEach(function (d) {
       var dataCot = dataISO(d && d.data);
       (d && d.itens || []).forEach(function (it) {
         if (!it) return;
         var st = it.status || 'negociacao';
+        var codUso = codigoNorm(it.codigo);
+        if (codUso && (it.chaveNfe || (it.notasNfe && it.notasNfe.length))) {
+          var u = usadas[codUso] || (usadas[codUso] = {});
+          var casadas = (it.notasNfe && it.notasNfe.length) ? it.notasNfe
+            : [{ chave: it.chaveNfe, qtd: it.qtdNfe != null ? it.qtdNfe : Infinity }];
+          casadas.forEach(function (n) {
+            if (!n || !n.chave) return;
+            var q = n.qtd == null ? Infinity : Number(n.qtd);
+            u[n.chave] = (u[n.chave] || 0) + (q > 0 ? q : 0);
+          });
+        }
         // Pedido inteiro, ou o que faltou faturar num pedido parcial.
         var qtd;
         if (st === 'pedido') qtd = it.quantidadeRecebida != null ? Number(it.quantidadeRecebida) : Number(it.quantidadeEsperada);
@@ -227,6 +266,7 @@
         if (em && (!c.em || em > c.em)) { c.em = em; c.fornecedor = d.fornecedor || c.fornecedor; }
       });
     });
+    Object.keys(mapa).forEach(function (cod) { if (usadas[cod]) mapa[cod].notasUsadas = usadas[cod]; });
     return mapa;
   }
 
@@ -234,6 +274,11 @@
   // { ean: { faturado: { qtd, em, fornecedor, numero }, recebido: { qtd, em, fornecedor, numero }, ncm } }
   // faturado = notas ainda sem entrada no ERP (soma; data da mais recente);
   // recebido = a ultima nota que deu entrada (noSistemaEm ou o dia do carimbo).
+  // notas = UMA entrada por nota do produto: { chave, qtd, em, recebida },
+  // com `em` = a data de EMISSAO (sem ela, a da entrada no ERP). E' o que
+  // calcularRadar usa para saber de qual pedido cada nota e': a nota
+  // emitida antes de um pedido nao pode ser a entrega dele, mesmo que so'
+  // tenha dado entrada no ERP depois.
   function movimentos(itensDocs, notasPorChave) {
     var mapa = {};
     (itensDocs || []).forEach(function (doc) {
@@ -245,8 +290,12 @@
       (doc.itens || []).forEach(function (it) {
         var ean = soDigitos(it && it.ean);
         if (!ean) return;
-        var m = mapa[ean] || (mapa[ean] = { faturado: null, recebido: null, ncm: soDigitos(it.ncm) });
+        var m = mapa[ean] || (mapa[ean] = { faturado: null, recebido: null, ncm: soDigitos(it.ncm), notas: [] });
         var qtd = Number(it.qtd) || 0;
+        // O mesmo produto em duas linhas da nota (lotes) soma numa entrada.
+        var daNota = doc.chave ? m.notas.filter(function (n) { return n.chave === doc.chave; })[0] : null;
+        if (daNota) daNota.qtd += qtd;
+        else m.notas.push({ chave: doc.chave || null, qtd: qtd, em: doc.dataEmissao || recebidaEm || null, recebida: recebida });
         if (!recebida) {
           if (!m.faturado) m.faturado = { qtd: 0, em: null, fornecedor: '', numero: '' };
           m.faturado.qtd += qtd;
@@ -267,6 +316,70 @@
   /* ------------------------------------------------------------
      3. O radar em si
      ------------------------------------------------------------ */
+  // Notas do produto com o que ainda esta' LIVRE de cada uma (tirado o
+  // que os itens de cotacao ja' casaram — `usadas`), da mais antiga para
+  // a mais nova. Movimentos montados por fora, sem a lista `notas`: uma
+  // nota com o faturado e outra com o recebido, como era.
+  function notasLivres(m, usadas) {
+    if (!m) return [];
+    var lista = Array.isArray(m.notas) ? m.notas
+      : [m.faturado ? { chave: null, qtd: m.faturado.qtd, em: m.faturado.em, recebida: false } : null,
+         m.recebido ? { chave: null, qtd: m.recebido.qtd, em: m.recebido.em, recebida: true } : null];
+    return lista.filter(Boolean).map(function (n) {
+      var usado = (usadas && n.chave && usadas[n.chave]) || 0;
+      return { qtd: Math.max(0, (Number(n.qtd) || 0) - usado), em: n.em ? String(n.em) : null, recebida: !!n.recebida };
+    }).filter(function (n) { return n.em && n.qtd > 0; })
+      .sort(function (a, b) { return a.em.localeCompare(b.em); });
+  }
+
+  // O estado de cada pedido da carteira de UM produto, repartindo as notas
+  // livres entre os pedidos: cada nota atende os pedidos feitos ate' a
+  // emissao dela, do mais antigo para o mais novo, ate' acabar.
+  //   lista: [{ qtd, em, parcial, ref }] (carteira().pedidos); notas: notasLivres().
+  // Devolve, na ordem da lista, { entregue, faturada, velho, dias, aberto }:
+  //   entregue = coberto so' por notas que ja' entraram no ERP;
+  //   faturada = coberto, com nota ainda a caminho;
+  //   aberto   = o que o pedido ainda desconta da compra (0 se atendido ou
+  //              velho; o que FALTA se as notas cobriram so' uma parte).
+  // O restante de um pedido parcial (p.parcial) nao recebe nota aqui — a
+  // nota dele ja' esta' casada na cotacao —, so' envelhece.
+  function estadosDosPedidos(lista, notas, hoje, prazoVelho) {
+    var est = lista.map(function (p) {
+      var q = Number(p.qtd) || 0;
+      return { qtd: q, falta: q, rec: 0, fat: 0, ultima: null, dataRec: false, dataFat: false };
+    });
+    var ordem = lista.map(function (p, i) { return i; })
+      .filter(function (i) { return !lista[i].parcial && lista[i].em; })
+      .sort(function (a, b) { return String(lista[a].em).localeCompare(String(lista[b].em)) || (a - b); });
+    (notas || []).forEach(function (n) {
+      var resto = n.qtd;
+      ordem.forEach(function (i) {
+        var e = est[i];
+        if (String(lista[i].em) > n.em) return; // nota emitida antes do pedido: nao e' dele
+        // Pedido sem quantidade: nao ha' o que repartir, vale a data (como era).
+        if (!(e.qtd > 0)) { if (n.recebida) e.dataRec = true; else e.dataFat = true; return; }
+        if (resto <= 0 || e.falta <= 0) return;
+        var usa = Math.min(resto, e.falta);
+        e.falta -= usa; resto -= usa;
+        if (n.recebida) e.rec += usa; else e.fat += usa;
+        var dia = n.em.slice(0, 10);
+        if (!e.ultima || dia > e.ultima) e.ultima = dia;
+      });
+    });
+    return lista.map(function (p, i) {
+      var e = est[i];
+      // Parado desde o pedido — ou desde a ultima nota que veio para ele.
+      var ref = (e.ultima && (!p.ref || e.ultima > String(p.ref))) ? e.ultima : p.ref;
+      var dias = ref && hoje ? App.diasEntre(ref, hoje) : null;
+      var passou = dias != null && dias > prazoVelho;
+      if (p.parcial) return { entregue: false, faturada: false, dias: dias, velho: passou, aberto: passou ? 0 : e.qtd };
+      var atendido = e.qtd > 0 ? (e.rec + e.fat > 0 && e.falta <= folgaDoPedido(e.qtd)) : (e.dataRec || e.dataFat);
+      var entregue = atendido && (e.qtd > 0 ? !(e.fat > 0) : e.dataRec);
+      var velho = !atendido && passou;
+      return { entregue: entregue, faturada: atendido && !entregue, dias: dias, velho: velho, aberto: (atendido || velho) ? 0 : e.falta };
+    });
+  }
+
   // o: { produtos (doc.produtos), anterior, periodoDias, fichas {codigo: {fornecedor, custo, venda}},
   //      carteira, movimentos, parametros, pedidos {codigo: {qtd, em, ref}}, hoje }
   function calcularRadar(o) {
@@ -328,25 +441,26 @@
       // de 100 e os 60 nunca vieram, depois de pedidoVelhoDias sem nota
       // nova eles saem da carteira e caem em "Pedido antigo" — antes
       // seguravam a compra para sempre.
+      //
+      // E a baixa e' por QUANTIDADE, nao so' pela data (auditoria de
+      // 30/12/2026): cada nota do produto e' repartida entre os pedidos
+      // que ela pode atender — os feitos ate' a EMISSAO dela —, do mais
+      // antigo para o mais novo. Antes, uma nota de 100 posterior a dois
+      // pedidos de 100 dava baixa nos dois; e a nota do primeiro pedido,
+      // que entrou no ERP depois do segundo, "entregava" o segundo.
+      // O que os itens de cotacao ja' tem casado de cada nota
+      // (c.notasUsadas) tem dono e nao entra na reparticao. Pedido
+      // atendido so' em parte fica em carteira com o que falta.
       var carteiraQtd = 0;
       if (c) {
         c = Object.assign({}, c);
-        var estadoDe = function (p) {
-          var dias = p.ref && o.hoje ? App.diasEntre(p.ref, o.hoje) : null;
-          if (p.parcial) return { entregue: false, faturada: false, dias: dias, velho: dias != null && dias > par.pedidoVelhoDias };
-          var entregue = !!(m && m.recebido && m.recebido.em && p.em && m.recebido.em >= p.em);
-          var faturada = !entregue && !!(m && m.faturado && m.faturado.em && p.em && m.faturado.em >= p.em);
-          return { entregue: entregue, faturada: faturada, dias: dias, velho: !entregue && !faturada && dias != null && dias > par.pedidoVelhoDias };
-        };
         // Carteira montada por fora (sem a lista): um pedido so', como era.
         var lista = (c.pedidos && c.pedidos.length) ? c.pedidos
           : [{ qtd: (Number(c.qtd) || 0) - (Number(c.restante) || 0), em: c.em, parcial: false, ref: c.em }]
               .concat(Number(c.restante) > 0 ? [{ qtd: Number(c.restante), em: c.em, parcial: true, ref: c.em }] : []);
-        var estados = lista.map(estadoDe);
-        lista.forEach(function (p, i) {
-          var e = estados[i];
-          if (!e.entregue && !e.faturada && !e.velho) carteiraQtd += Number(p.qtd) || 0;
-        });
+        var estados = estadosDosPedidos(lista, notasLivres(m, c.notasUsadas), o.hoje, par.pedidoVelhoDias);
+        estados.forEach(function (e) { carteiraQtd += e.aberto; });
+        c.aberto = carteiraQtd; // o que ainda desconta da compra (qtd e' o total dos pedidos)
         // O que a tela mostra do produto: o estado do pedido MAIS NOVO;
         // "velho" se QUALQUER pedido dele esta' parado alem do prazo (e'
         // o que o poe na aba Pedido antigo), com os dias do mais parado.
@@ -389,6 +503,8 @@
         vendas: vendas, valor: Number(p.r) || 0, estoque: estoque, transacoes: transacoes, concentrada: concentrada,
         estoqueAnterior: anterior[codigo] != null ? Number(anterior[codigo]) : null,
         mediaDia: mediaDia, mediaBruta: mediaBruta, corrigida: mediaDia > mediaBruta,
+        // por mes: a corrigida (quando "corrigir pela falta" vale) e a do periodo inteiro
+        mediaMes: mediaDia * diasDoMes(periodo), mediaMesBruta: mediaBruta * diasDoMes(periodo),
         diasZerado: diasZerado, zeradoHa: estoque <= 0 ? (Number(p.h) || 0) : 0,
         coberturaDias: cobertura == null ? null : Math.round(cobertura),
         fornecedor: p.f || (ficha && ficha.fornecedor) || (c && c.fornecedor) || (m && m.faturado && m.faturado.fornecedor) || '',
@@ -433,7 +549,12 @@
   function casaTermo(l, termo) {
     var t = norm(termo);
     if (!t) return true;
-    return norm([l.nome, l.codigo, l.ean, l.fornecedor].join(' ')).indexOf(t) !== -1;
+    // Cada palavra do termo tem de aparecer, em qualquer ordem e em
+    // qualquer campo: "almeida broadway" acha o Broadway da Ceramica
+    // Almeida (antes o termo inteiro tinha de estar junto, e a busca por
+    // fornecedor + produto nao achava nada).
+    var alvo = norm([l.nome, l.codigo, l.ean, l.fornecedor].join(' '));
+    return t.split(/\s+/).filter(Boolean).every(function (p) { return alvo.indexOf(p) !== -1; });
   }
   // f: { aba, termos, fornecedor }
   function filtrar(linhas, f) {
@@ -454,7 +575,9 @@
       if (aba === 'comprar' || aba === 'conferir') return (b.valorSugestao || 0) - (a.valorSugestao || 0) || b.sugestao - a.sugestao;
       if (aba === 'emFalta') return (b.transacoes || 0) - (a.transacoes || 0) || b.vendas - a.vendas;
       if (aba === 'baixoGiro') return (b.valorParado || 0) - (a.valorParado || 0) || b.estoque - a.estoque;
-      if (aba === 'pedidoAntigo') return ((a.carteira && a.carteira.em) || '') < ((b.carteira && b.carteira.em) || '') ? -1 : 1;
+      // Empate devolve 0 (a ordem de entrada fica): o comparador que nunca
+      // empatava deixava a ordem ao acaso do navegador.
+      if (aba === 'pedidoAntigo') return String((a.carteira && a.carteira.em) || '').localeCompare(String((b.carteira && b.carteira.em) || ''));
       var ca = a.coberturaDias == null ? 1e9 : a.coberturaDias, cb = b.coberturaDias == null ? 1e9 : b.coberturaDias;
       return ca - cb || b.vendas - a.vendas;
     });
@@ -475,7 +598,7 @@
     return (linhas || []).map(function (l) {
       return {
         'Código': l.codigo, 'Produto': l.nome, 'Código de barras': l.ean, 'Fornecedor': l.fornecedor,
-        'Vendas no período': l.vendas, 'Vendas feitas': l.transacoes == null ? '' : l.transacoes, 'Média/dia': Math.round(l.mediaDia * 100) / 100, 'Média/dia sem correção': Math.round(l.mediaBruta * 100) / 100,
+        'Vendas no período': l.vendas, 'Vendas feitas': l.transacoes == null ? '' : l.transacoes, 'Média/mês': Math.round(l.mediaMes * 100) / 100, 'Média/mês sem correção': Math.round(l.mediaMesBruta * 100) / 100, 'Média/dia': Math.round(l.mediaDia * 100) / 100, 'Média/dia sem correção': Math.round(l.mediaBruta * 100) / 100,
         'Dias zerado': l.diasZerado, 'Zerado há (dias)': l.zeradoHa,
         'Última compra': l.ultimaCompra ? l.ultimaCompra.em : '', 'Qtd últ. compra': l.ultimaCompra && l.ultimaCompra.qtd != null ? l.ultimaCompra.qtd : '',
         'Estoque': l.estoque, 'Estoque anterior': l.estoqueAnterior == null ? '' : l.estoqueAnterior,
@@ -550,34 +673,78 @@
     return idx[codigoNorm(cru)];
   }
 
-  // O item da nota que corresponde ao item da cotacao, pelas tres chaves
-  // (codigo do fornecedor, barras, nome unico). `i` e' a posicao dele na
-  // nota: e' o que identifica a linha no controle de consumo entre cotacoes.
-  function itemDaNota(it, doc, eanPorCodigo) {
-    var lista = (doc && doc.itens) || [];
+  // As linhas da nota que correspondem ao item da cotacao, pelas tres
+  // chaves (codigo do fornecedor, barras, nome unico). TODAS as linhas da
+  // mesma chave: o fornecedor que divide o produto em duas linhas (lotes,
+  // tonalidades) faturou a SOMA delas — contando so' a primeira, 60 + 40
+  // de um pedido de 100 virava faturamento parcial (auditoria de
+  // 30/12/2026). Pelo nome continua so' quando uma unica linha parece.
+  // `i` e' a posicao da linha na nota: e' o que a identifica no controle
+  // de consumo entre cotacoes.
+  // Devolve { linhas: [{ item, i }], por } ou null.
+  function linhasDaNota(it, doc, eanPorCodigo) {
+    var lista = ((doc && doc.itens) || []).map(function (x, i) { return { item: x, i: i }; });
     var codForn = codigoNorm(it.codigoRecebido);
     var ean = soDigitos(porCodigoSemCaixa(eanPorCodigo, it.codigo));
-    var porCodigo = codForn ? lista.filter(function (x) { return codigoNorm(x && x.codigo) === codForn; }) : [];
-    var porEan = (!porCodigo.length && ean) ? lista.filter(function (x) { return soDigitos(x && x.ean) === ean; }) : [];
-    var porNome = (!porCodigo.length && !porEan.length) ? lista.filter(function (x) { return semelhancaNomes(it.produto, x && x.descricao) >= 0.75; }) : [];
-    var item = porCodigo[0] || porEan[0] || (porNome.length === 1 ? porNome[0] : null);
-    if (!item) return null;
-    return { item: item, i: lista.indexOf(item), por: porCodigo.length ? 'código do fornecedor' : porEan.length ? 'código de barras' : 'nome' };
+    var porCodigo = codForn ? lista.filter(function (l) { return codigoNorm(l.item && l.item.codigo) === codForn; }) : [];
+    var porEan = (!porCodigo.length && ean) ? lista.filter(function (l) { return soDigitos(l.item && l.item.ean) === ean; }) : [];
+    var porNome = (!porCodigo.length && !porEan.length) ? lista.filter(function (l) { return semelhancaNomes(it.produto, l.item && l.item.descricao) >= 0.75; }) : [];
+    var linhas = porCodigo.length ? porCodigo : porEan.length ? porEan : (porNome.length === 1 ? porNome : []);
+    if (!linhas.length) return null;
+    return { linhas: linhas, por: porCodigo.length ? 'código do fornecedor' : porEan.length ? 'código de barras' : 'nome' };
   }
   function qtdPedidaDoItem(it) {
     return it.quantidadeRecebida != null ? Number(it.quantidadeRecebida) : Number(it.quantidadeEsperada);
   }
-  // Reparte entre as notas o que o item PRECISA (a quantidade pedida): o
-  // que sobra de uma linha de nota fica livre para outra cotacao (o
-  // fornecedor que junta dois pedidos numa linha so'). Sem quantidade
-  // pedida, o item fica com a linha inteira. notas: [{ chave, i, qtd, em }].
-  function repartirUsos(notas, qtdPedida) {
-    var falta = qtdPedida > 0 ? qtdPedida : Infinity;
-    return notas.slice().sort(function (a, b) { return String(a.em || '').localeCompare(String(b.em || '')); }).map(function (n) {
+  // Reparte entre as linhas de nota o que o item PRECISA: o que sobra de
+  // uma linha fica livre para outra cotacao (o fornecedor que junta dois
+  // pedidos numa linha so'). `falta` = quanto o item ainda precisa
+  // (Infinity quando o item nao tem quantidade pedida: fica com tudo).
+  // linhas: [{ chave, i, qtd, em }], atendidas da nota mais antiga para a mais nova.
+  function repartirUsos(linhas, falta) {
+    return linhas.slice().sort(function (a, b) { return String(a.em || '').localeCompare(String(b.em || '')); }).map(function (n) {
       var usa = Math.min(falta, n.qtd);
       falta -= usa;
-      return { chave: n.chave, i: n.i, qtd: usa, nova: !!n.nova };
+      return { chave: n.chave, i: n.i, qtd: usa };
     }).filter(function (u) { return u.qtd > 0; });
+  }
+  // Quanto o item ainda precisa das notas CARREGADAS: a quantidade pedida
+  // menos o que veio em notas antigas (gravadas no item, fora da janela
+  // que a tela le). Infinity = sem quantidade pedida.
+  function faltaDoItem(it, qtdAntigas) {
+    var pedida = qtdPedidaDoItem(it);
+    return pedida > 0 ? Math.max(0, pedida - (Number(qtdAntigas) || 0)) : Infinity;
+  }
+  // O que UM item de cotacao ja' consome das notas carregadas, linha a
+  // linha: [{ chave, i, qtd }]. Quando o produto ocupa mais de uma linha
+  // da nota, o item guarda quanto usa de CADA uma (notasNfe[].linhas) e
+  // e' isso que vale. Sem esse detalhe (uma linha so', ou casamento
+  // antigo), a quantidade gravada e' distribuida pelas linhas que casam,
+  // na ordem; nota sem quantidade gravada fica com as linhas inteiras.
+  function usosDoItem(it, docsPorChave, eanPorCodigo) {
+    if (!it) return [];
+    var notas = (it.notasNfe && it.notasNfe.length) ? it.notasNfe : (it.chaveNfe ? [{ chave: it.chaveNfe }] : []);
+    var linhas = [], antigas = 0;
+    notas.forEach(function (n) {
+      if (!n || !n.chave) return;
+      var doc = docsPorChave[n.chave];
+      if (!doc) { antigas += Number(n.qtd) || 0; return; }
+      var m = linhasDaNota(it, doc, eanPorCodigo);
+      if (!m) return;
+      var porLinha = null;
+      if (Array.isArray(n.linhas) && n.linhas.length) {
+        porLinha = {};
+        n.linhas.forEach(function (x) { if (x && x.i != null) porLinha[x.i] = (porLinha[x.i] || 0) + (Number(x.qtd) || 0); });
+      }
+      var resta = Number(n.qtd) > 0 ? Number(n.qtd) : Infinity;
+      m.linhas.forEach(function (l) {
+        var q = Number(l.item.qtd) || 0;
+        var usa = porLinha ? Math.min(q, porLinha[l.i] || 0) : Math.min(resta, q);
+        resta -= usa;
+        if (usa > 0) linhas.push({ chave: n.chave, i: l.i, qtd: usa, em: doc.dataEmissao });
+      });
+    });
+    return repartirUsos(linhas, faltaDoItem(it, antigas));
   }
 
   // cotacao: { fornecedor, data, itens, chavesNfe, chavesNfeRecusadas }; itensDocs: notas com itens
@@ -617,6 +784,9 @@
       return (vinculadas.has(b.chave) - vinculadas.has(a.chave)) || String(b.dataEmissao || '').localeCompare(String(a.dataEmissao || ''));
     });
 
+    var docsPorChave = {};
+    (itensDocs || []).forEach(function (doc) { if (doc && doc.chave) docsPorChave[doc.chave] = doc; });
+
     itens.forEach(function (it, idx) {
       if ((it.status || 'negociacao') === 'recebido' && it.chaveNfe && !it.parcial) return; // ja' fechado
       // TODAS as notas que casam: o pedido pode vir em mais de uma
@@ -625,25 +795,37 @@
       // Notas que ESTE item largou quando alguem rebaixou o status dele
       // na mao (mudarStatusItem): nao voltam a casar com ele.
       var largadas = new Set(it.nfeRecusadas || []);
+      // O que ESTE item ja' consome de cada linha de nota (pelo que tem
+      // gravado). `consumo` soma o de todas as cotacoes — o dele tambem.
+      var meus = {};
+      usosDoItem(it, docsPorChave, eanPorCodigo).forEach(function (u) { meus[u.chave + '|' + u.i] = u.qtd; });
+      var semLista = !(it.notasNfe && it.notasNfe.length);
       candidatas.forEach(function (doc) {
         if (largadas.has(doc.chave)) return;
-        var m = itemDaNota(it, doc, eanPorCodigo);
+        var m = linhasDaNota(it, doc, eanPorCodigo);
         if (!m) return;
-        var qtd = Number(m.item.qtd) || 0;
-        // Nota que o item JA' tinha fica como estava (a quantidade gravada
-        // vale). Nota NOVA so' entra com o que as outras cotacoes ainda nao
-        // usaram daquela linha — consumida por inteiro, nao e' desta.
-        var ja = (it.notasNfe || []).filter(function (n) { return n && n.chave === doc.chave; })[0] || null;
-        if (ja) qtd = Number(ja.qtd) || qtd;
-        else if (consumo) {
-          var usado = Number(consumo[doc.chave + '|' + m.i]) || 0;
-          if (usado > 0 && qtd - usado <= 0.001) return;
-          qtd = Math.max(0, qtd - usado);
-        }
+        // Nota que o item JA' tinha (na lista de notas, ou — casamento
+        // antigo, de antes da lista — a chaveNfe): o que ele usa dela
+        // continua dele. Nota NOVA so' entra com o que as outras cotacoes
+        // ainda nao usaram das linhas — consumida por inteiro, nao e' desta.
+        var ja = (it.notasNfe || []).some(function (n) { return n && n.chave === doc.chave; }) ||
+          (semLista && !!it.chaveNfe && it.chaveNfe === doc.chave);
+        var disponivel = 0, deOutros = 0;
+        var linhas = m.linhas.map(function (l) {
+          var k = doc.chave + '|' + l.i;
+          var q = Number(l.item.qtd) || 0;
+          var meu = ja ? Math.min(q, Number(meus[k]) || 0) : 0;
+          var usado = consumo ? (Number(consumo[k]) || 0) : meu;
+          var outros = Math.max(0, usado - meu);
+          var livre = Math.max(0, q - meu - outros);
+          disponivel += meu + livre; deOutros += outros;
+          return { i: l.i, meu: meu, livre: livre, usa: 0, novo: 0 };
+        });
+        if (!ja && deOutros > 0 && disponivel <= 0.001) return;
         var nota = (notasPorChave || {})[doc.chave] || null;
         var recebida = !!(nota && nota.noSistema === true);
         achados.push({
-          doc: doc, item: m.item, i: m.i, qtd: qtd, nova: !ja, por: m.por,
+          doc: doc, item: m.linhas[0].item, linhas: linhas, qtd: 0, por: m.por,
           recebida: recebida,
           recebidaEm: recebida ? (nota.noSistemaEm || dataISO(nota.alteradoEm) || doc.dataEmissao || hoje || null) : null
         });
@@ -654,18 +836,43 @@
       // gravada. Sem isto, a 2a nota de um pedido parcial apagava a 1a —
       // a quantidade faturada encolhia e o pedido nunca fechava
       // (auditoria externa de 11/11/2026).
-      var carregadas = {};
-      (itensDocs || []).forEach(function (doc) { if (doc && doc.chave) carregadas[doc.chave] = true; });
       var antigas = (it.notasNfe || []).filter(function (n) {
-        return n && n.chave && !carregadas[n.chave] && !recusadas.has(n.chave) && !largadas.has(n.chave);
+        return n && n.chave && !docsPorChave[n.chave] && !recusadas.has(n.chave) && !largadas.has(n.chave);
       });
-      var ultimo = achados[0]; // candidatas ja' vem da mais recente para a mais antiga
-      var qtdNfe = achados.reduce(function (s, a) { return s + a.qtd; }, 0) +
-        antigas.reduce(function (s, n) { return s + (Number(n.qtd) || 0); }, 0);
+      var qtdAntigas = antigas.reduce(function (s, n) { return s + (Number(n.qtd) || 0); }, 0);
       var qtdPedida = qtdPedidaDoItem(it);
-      repartirUsos(achados.map(function (a) { return { chave: a.doc.chave, i: a.i, qtd: a.qtd, em: a.doc.dataEmissao, nova: a.nova }; }), qtdPedida)
-        .forEach(function (u) { if (u.nova) usos.push({ chave: u.chave, i: u.i, qtd: u.qtd }); });
-      var parcial = (qtdPedida > 0 && qtdNfe > 0 && qtdNfe < qtdPedida - 0.001) ? { faturado: qtdNfe, pedido: qtdPedida } : null;
+      // O item fica com o que PRECISA, nao com a linha inteira: primeiro o
+      // que ja' era dele, depois o que esta' livre — das notas mais
+      // antigas para as mais novas. A sobra da linha fica para a outra
+      // cotacao, e a quantidade gravada (qtdNfe, notasNfe[].qtd) e' a que
+      // foi atribuida: nunca passa do pedido quando a linha cobre dois.
+      var precisa = faltaDoItem(it, qtdAntigas);
+      if (precisa <= 0) return; // as notas antigas ja' cobrem o pedido: estas nao sao dele
+      var falta = precisa;
+      var porData = achados.slice().sort(function (a, b) { return String(a.doc.dataEmissao || '').localeCompare(String(b.doc.dataEmissao || '')); });
+      porData.forEach(function (a) { a.linhas.forEach(function (l) { l.usa = Math.min(falta, l.meu); falta -= l.usa; }); });
+      porData.forEach(function (a) { a.linhas.forEach(function (l) { l.novo = Math.min(falta, l.livre); l.usa += l.novo; falta -= l.novo; }); });
+      achados.forEach(function (a) { a.qtd = a.linhas.reduce(function (s, l) { return s + l.usa; }, 0); });
+      // Nota que nao ficou com nada (o pedido ja' estava coberto pelas
+      // outras) nao e' deste item. Se NENHUMA tem quantidade (linha sem
+      // quantidade legivel), o casamento vale assim mesmo, como era.
+      var comQtd = achados.filter(function (a) { return a.qtd > 0; });
+      if (comQtd.length) achados = comQtd;
+      achados.forEach(function (a) {
+        a.linhas.forEach(function (l) { if (l.novo > 0) usos.push({ chave: a.doc.chave, i: l.i, qtd: l.novo }); });
+      });
+      // Da mais recente para a mais antiga, SEM depender de a nota ja'
+      // estar vinculada: as candidatas vem com as vinculadas na frente, e
+      // por isso a "ultima nota" (chaveNfe, faturadoEm) e a ordem da lista
+      // mudavam de novo na sincronizacao seguinte — uma gravacao a mais
+      // sem nada ter acontecido.
+      achados.sort(function (a, b) {
+        return String(b.doc.dataEmissao || '').localeCompare(String(a.doc.dataEmissao || '')) ||
+          String(a.doc.chave).localeCompare(String(b.doc.chave));
+      });
+      var ultimo = achados[0];
+      var qtdNfe = achados.reduce(function (s, a) { return s + a.qtd; }, 0) + qtdAntigas;
+      var parcial = (qtdPedida > 0 && qtdNfe > 0 && qtdNfe < qtdPedida - folgaDoPedido(qtdPedida)) ? { faturado: qtdNfe, pedido: qtdPedida } : null;
       var todasRecebidas = achados.every(function (a) { return a.recebida; }) &&
         antigas.every(function (n) { return n.recebida === true; });
       var novoStatus = (todasRecebidas && !parcial) ? 'recebido' : 'transito';
@@ -676,8 +883,18 @@
       var campos = {
         chaveNfe: ultimo.doc.chave,
         numeroNfe: ultimo.doc.numero == null ? '' : String(ultimo.doc.numero),
-        notasNfe: achados.map(function (a) { return { chave: a.doc.chave, numero: a.doc.numero == null ? '' : String(a.doc.numero), em: a.doc.dataEmissao || null, qtd: a.qtd, recebida: a.recebida }; })
-          .concat(antigas.map(function (n) { return Object.assign({}, n); })),
+        notasNfe: achados.map(function (a) {
+          var n = { chave: a.doc.chave, numero: a.doc.numero == null ? '' : String(a.doc.numero), em: a.doc.dataEmissao || null, qtd: a.qtd, recebida: a.recebida };
+          // Produto em MAIS de uma linha da nota: guarda quanto veio de
+          // cada uma. Sem isto, na rodada seguinte a quantidade era
+          // redistribuida pelas linhas "na ordem" e podia cair numa linha
+          // que outra cotacao ja' usa — a nota acabava contada alem do que
+          // tem. Com uma linha so' o registro fica como sempre foi.
+          if (a.linhas.length > 1) {
+            n.linhas = a.linhas.filter(function (l) { return l.usa > 0; }).map(function (l) { return { i: l.i, qtd: l.usa }; });
+          }
+          return n;
+        }).concat(antigas.map(function (n) { return Object.assign({}, n); })),
         qtdNfe: qtdNfe || null,
         parcial: parcial,
         precoNfe: precoNfe != null && isFinite(precoNfe) ? precoNfe : null,
@@ -704,15 +921,7 @@
   function usosJaCasados(cotacao, docsPorChave, eanPorCodigo) {
     var usos = [];
     ((cotacao && cotacao.itens) || []).forEach(function (it) {
-      if (!it) return;
-      var notas = (it.notasNfe && it.notasNfe.length) ? it.notasNfe : (it.chaveNfe ? [{ chave: it.chaveNfe }] : []);
-      var linhas = [];
-      notas.forEach(function (n) {
-        var doc = n && docsPorChave[n.chave];
-        var m = doc ? itemDaNota(it, doc, eanPorCodigo) : null;
-        if (m) linhas.push({ chave: n.chave, i: m.i, qtd: Number(n.qtd) || Number(m.item.qtd) || 0, em: doc.dataEmissao });
-      });
-      repartirUsos(linhas, qtdPedidaDoItem(it)).forEach(function (u) { usos.push({ chave: u.chave, i: u.i, qtd: u.qtd }); });
+      usosDoItem(it, docsPorChave, eanPorCodigo).forEach(function (u) { usos.push(u); });
     });
     return usos;
   }
@@ -762,6 +971,10 @@
   // recusadas (a sincronizacao nao a oferece de novo) e os itens que
   // estavam casados com ela esquecem o casamento — voltam a "pedido" e a
   // proxima sincronizacao recasa do zero com as notas que sobraram.
+  // Item que veio em MAIS de uma nota larga so' a desvinculada: as outras
+  // continuam com ele (quantidade e parcial refeitos). Apagar tudo fazia
+  // sumir a nota antiga de um pedido parcial — a que ja' saiu da janela
+  // que a tela carrega, e que a sincronizacao nao tem como recasar.
   var CAMPOS_NFE = ['chaveNfe', 'numeroNfe', 'notasNfe', 'qtdNfe', 'parcial', 'precoNfe', 'casadoPor', 'faturadoEm', 'recebidoEm'];
   function desvincularNota(cotacao, chave) {
     var d = cotacao || {};
@@ -769,8 +982,25 @@
       var c = Object.assign({}, it);
       var usa = c.chaveNfe === chave || (c.notasNfe || []).some(function (n) { return n && n.chave === chave; });
       if (!usa) return c;
-      CAMPOS_NFE.forEach(function (k) { c[k] = null; });
-      if (ORDEM_STATUS[c.status || 'negociacao'] > ORDEM_STATUS.pedido) c.status = 'pedido';
+      var restam = (c.notasNfe || []).filter(function (n) { return n && n.chave && n.chave !== chave; });
+      if (!restam.length) {
+        CAMPOS_NFE.forEach(function (k) { c[k] = null; });
+        if (ORDEM_STATUS[c.status || 'negociacao'] > ORDEM_STATUS.pedido) c.status = 'pedido';
+        return c;
+      }
+      var ultima = restam.reduce(function (m, n) { return (!m || String(n.em || '') > String(m.em || '')) ? n : m; }, null);
+      var qtd = restam.reduce(function (s, n) { return s + (Number(n.qtd) || 0); }, 0);
+      var pedida = qtdPedidaDoItem(c);
+      var todasRecebidas = restam.every(function (n) { return n.recebida === true; });
+      c.notasNfe = restam.map(function (n) { return Object.assign({}, n); });
+      c.chaveNfe = ultima.chave;
+      c.numeroNfe = ultima.numero == null ? '' : String(ultima.numero);
+      c.qtdNfe = qtd || null;
+      c.parcial = (pedida > 0 && qtd > 0 && qtd < pedida - folgaDoPedido(pedida)) ? { faturado: qtd, pedido: pedida } : null;
+      c.faturadoEm = ultima.em || c.faturadoEm || null;
+      if (!restam.some(function (n) { return n.recebida === true; })) c.recebidoEm = null;
+      // Voltou a faltar quantidade, ou sobrou nota ainda a caminho: nao esta' mais recebido.
+      if ((c.status || 'negociacao') === 'recebido' && (c.parcial || !todasRecebidas)) c.status = 'transito';
       return c;
     });
     var recusadas = (d.chavesNfeRecusadas || []).slice();
@@ -1009,6 +1239,7 @@
     carteira: carteira,
     movimentos: movimentos,
     calcularRadar: calcularRadar,
+    diasDoMes: diasDoMes,
     contar: contar,
     filtrar: filtrar,
     ordenar: ordenar,

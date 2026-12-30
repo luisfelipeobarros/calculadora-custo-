@@ -12,6 +12,9 @@ desktop.ini
 # do projeto e devem valer em qualquer maquina que clonar o repo.
 .claude/*
 !.claude/skills/
+# Pasta local de outra ferramenta de IA: pode guardar configuracao ou
+# chave, e este repositorio e' PUBLICO.
+.gemini/
 
 # Backups gerados pelo proprio app
 calculadora-custo-backup-*.json

@@ -266,6 +266,32 @@
     };
   }
 
+  // --- Anexos contra copia velha (auditoria de 30/12/2026) ---
+  // A leitura dos anexos so' vale quando veio do SERVIDOR. Sem rede o
+  // Firestore devolve a copia guardada no aparelho (fromCache), que
+  // pode estar atras do que outro gerente gravou: salvar a partir dela
+  // apagaria as fotos dele. A ficha trata como "nao consegui ler".
+  function leituraDeAnexosConfiavel(metadata) {
+    return !(metadata && metadata.fromCache === true);
+  }
+  // "Marca" dos anexos de um documento de assistencia: muda sempre que
+  // alguem grava anexos — fotosVersao (gravacao fora do documento) ou o
+  // proprio campo fotos (aba antiga gravando dentro). null = documento
+  // que nao existe (ficha nova, ou excluida).
+  function marcaDosAnexos(doc) {
+    if (!doc) return null;
+    var v = Number(doc.fotosVersao);
+    var dentro = Array.isArray(doc.fotos) ? doc.fotos : [];
+    return [isFinite(v) && v > 0 ? v : 0, doc.fotosFora === true ? 1 : 0,
+      dentro.length, dentro.length ? JSON.stringify(dentro).length : 0].join('|');
+  }
+  // Na hora de gravar os anexos: o documento que esta' no servidor (lido
+  // DENTRO da transacao) ainda e' o que esta tela conhecia? Se nao,
+  // outra pessoa gravou anexos no meio — nao se grava por cima.
+  function anexosMudaramNoServidor(conhecido, noServidor) {
+    return marcaDosAnexos(conhecido) !== marcaDosAnexos(noServidor);
+  }
+
   // Dinheiro digitado a brasileira: "25.000" sem virgula e' vinte e
   // cinco mil. A leitura errada (parseNumeroBR) corrompia valores
   // >= 1000 a cada salvamento da ficha. A regra canonica mora no
@@ -434,6 +460,9 @@
     juntarFotos: juntarFotos,
     contagemAnexos: contagemAnexos,
     unirAnexos: unirAnexos,
+    leituraDeAnexosConfiavel: leituraDeAnexosConfiavel,
+    marcaDosAnexos: marcaDosAnexos,
+    anexosMudaramNoServidor: anexosMudaramNoServidor,
     parseDinheiroBR: parseDinheiroBR,
     linhasExcel: linhasExcel,
     itensDaOrdem: itensDaOrdem,

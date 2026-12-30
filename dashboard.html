@@ -1400,7 +1400,7 @@
     ['https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js', 'sha384-ZaR6mWzmJtrRibZ1Vm7SoHFr8OXjyAuGAXalGDKqbxFT18oi/z+oZLIRFkpeNor1'],
     ['https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js', 'sha384-I1LYojsZ5RM1cOda44Z2h42Qa6YfsQ1XkXxREnhp4ueYBR/4d1pG1K+NZM537Vsj'],
     ['https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js', 'sha384-Ke0FJhH7LyRqDxZ0wt+/OXV38yfQVu7g9VPEEGjYmB4RVOY/ta04uecRhsMwT7V3'],
-    ['app-shared.js?v=34', null]
+    ['app-shared.js?v=35', null]
   ];
   const vxp = { fase: 'fora', erro: null, db: null, auth: null,
     notas: [], duplicatas: [], vinculos: { porRotulo: {}, porCnpj: {} } };
@@ -1654,6 +1654,21 @@
   // No navegador de verdade, liga tudo; no DOM simulado dos testes
   // (sem fetch/Chart), só as funções puras interessam.
   if(typeof fetch === 'function' && typeof Chart !== 'undefined') iniciar();
+  else if(typeof fetch === 'function'){
+    // O Chart.js não carregou (CDN fora do ar, rede bloqueando o
+    // jsdelivr, arquivo que não bateu com o hash): sem este aviso a
+    // tela ficava em "Carregando..." para sempre, sem dizer por quê
+    // (auditoria de 30/12/2026).
+    const caixa = $('loginConteudo');
+    if(caixa){
+      caixa.innerHTML = '<div class="estado erro">Não consegui carregar a biblioteca de gráficos. ' +
+        'Verifique a internet e toque em Recarregar.</div>' +
+        '<div class="vxp-rodape"><button type="button" id="recarregarPaginaBtn">Recarregar</button></div>';
+      caixa.addEventListener('click', function(e){
+        if(e.target && e.target.id === 'recarregarPaginaBtn') window.location.reload();
+      });
+    }
+  }
 })();
 </script>
 </body>

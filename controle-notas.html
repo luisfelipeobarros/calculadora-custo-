@@ -343,6 +343,8 @@
 
   <div class="barra-status">
     <span id="statusConexao" role="status" aria-live="polite">Conectando ao Firebase...</span>
+    <!-- "Tentar de novo" quando a carga de notas/pagamentos falha (so' aparece se houver falha) -->
+    <span id="avisoFalhaCarga"></span>
     <span id="avisoJanela"></span>
   </div>
 
@@ -833,15 +835,15 @@
 <!-- MESMA versao do index.html (3.11.174, a ultima UMD; v4+ e' ESM-only).
      Duas copias em versoes diferentes seria fonte garantida de bug. -->
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-<script src="app-shared.js?v=34"></script>
+<script src="app-shared.js?v=35"></script>
 <!-- As regras de leitura e casamento do DDA. Depende do app-shared.js acima. -->
-<script src="dda-nucleo.js?v=8"></script>
+<script src="dda-nucleo.js?v=9"></script>
 <!-- As contas do Simulador de compra (parcelas, rampa, projecao). -->
 <script src="simulador-nucleo.js?v=7"></script>
 <!-- O pagamento gera o lançamento contábil (partidas dobradas): a
      regra mora no mesmo núcleo que a tela Lançamentos usa. -->
-<script src="lancamentos-nucleo.js?v=7"></script>
-<script src="custos-nucleo.js?v=5"></script>
+<script src="lancamentos-nucleo.js?v=8"></script>
+<script src="custos-nucleo.js?v=6"></script>
 <!-- Relatorio impresso da tela de Pagamentos. -->
 <script src="pagamentos-nucleo.js?v=1"></script>
 <!-- Excel da exportação para o contador (tela Lançamentos). -->
@@ -991,6 +993,48 @@
 
   function setStatus(txt){ $('statusConexao').textContent = txt; }
 
+  // ─── Carga que falhou ───
+  // Escuta que cai por um erro que NAO e' de permissao (cota do Firebase
+  // esgotada, indice faltando) nao se refaz sozinha. Antes ficavam so' o
+  // status e um toast: os cartoes do Painel e as listas seguiam em
+  // "carregando..." ate' o F5. Agora a falha fica marcada, as telas dizem
+  // "Não carregou" e ha' um botao que refaz as escutas.
+  var falhaCarga = null; // texto do erro; null = nenhuma falha em aberto
+
+  // O botao da barra de status: aparece em TODAS as telas — tambem quando
+  // a escuta cai depois da carga (a tela mostra dado que parou no tempo).
+  function atualizarAvisoFalhaCarga(){
+    var el = $('avisoFalhaCarga');
+    if(!el) return;
+    // O texto vai junto: a linha de status ao lado e' reescrita pela
+    // proxima escuta que responder, e o motivo da falha sumia com ela.
+    el.innerHTML = falhaCarga
+      ? '<span class="badge atrasado" title="' + escapeHtml(falhaCarga) + '">⚠ a carga falhou: ' + escapeHtml(falhaCarga) + '</span> ' +
+        '<button type="button" class="acao-mini" data-tentar-carga title="Refaz a leitura de notas, duplicatas e pagamentos">↻ Tentar de novo</button>'
+      : '';
+  }
+
+  // O "carregando" das telas. Com a falha marcada, a espera nao vai
+  // acabar sozinha: a tela diz isso e oferece tentar de novo.
+  function htmlCarregando(texto){
+    if(!falhaCarga) return texto;
+    return '⚠ Não carregou (' + escapeHtml(falhaCarga) + ') — ' +
+      '<button type="button" class="acao-mini" data-tentar-carga>Tentar de novo</button>';
+  }
+
+  function tentarCargaDeNovo(){
+    if(!db || !prontoParaEscutar) return;
+    escutasAbertas = true;
+    setStatus('Carregando notas...');
+    escutarColecoes(); // cancela as escutas anteriores e limpa a falha
+    renderAtual(true); // as telas voltam a dizer "carregando"
+  }
+  // No document: o botao nasce dentro de qualquer tela (e na barra).
+  document.addEventListener('click', function(ev){
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-tentar-carga]') : null;
+    if(b) tentarCargaDeNovo();
+  });
+
   function resumoCarga(){
     return notas.length + ' notas e ' + duplicatas.length + ' duplicatas · ' + App.horaAgora() +
       (leituraPorCarimbo ? ' · ' + leituraPorCarimbo : '');
@@ -1007,6 +1051,9 @@
     // contra um app do Firebase ja' deletado, e todas cobradas por
     // documento lido.
     pararEscutas();
+    // Carga nova: a falha da anterior (se houve) deixa de valer.
+    falhaCarga = null;
+    atualizarAvisoFalhaCarga();
 
     // A leitura por carimbo esta' ligada (config/notasSync)? A resposta
     // chega antes de abrir as escutas; se outra chamada vier nesse
@@ -1080,6 +1127,12 @@
         }
         setStatus('Erro ao carregar: ' + App.erroDe(e));
         App.toast('Erro ao carregar ' + rotulo + ': ' + App.erroDe(e), 'erro');
+        // Esta escuta morreu e nao volta sozinha: marca a falha, poe o
+        // "Tentar de novo" na barra e redesenha — o que estava em
+        // "carregando..." passa a dizer que nao carregou.
+        falhaCarga = rotulo + ': ' + App.erroDe(e);
+        atualizarAvisoFalhaCarga();
+        agendarRender();
       };
     }
 
@@ -1282,6 +1335,10 @@
   var TELAS_SEM_NOTAS = { Lancamentos: true, Cadastros: true, Custos: true };
   var prontoParaEscutar = false; // ha' banco e alguem logado
   var escutasAbertas = false;
+  // A entrada (banco + login) ja' terminou, com sucesso OU com erro.
+  // Antes disso ninguem decide de onde ler: Vendas esperava o banco e,
+  // sem ele ainda, caia direto na planilha publica (ver carregarVendas).
+  var entradaResolvida = false;
 
   function garantirEscutas(tela){
     if(!prontoParaEscutar || escutasAbertas || TELAS_SEM_NOTAS[tela]) return;
@@ -1315,10 +1372,30 @@
       }
       iniciarLancamentos();
       carregarFornOcultos();
+      aoResolverEntrada();
     }).catch(function(e){
       setStatus('Erro ao iniciar: ' + App.erroDe(e));
       App.toastErro('Erro ao iniciar', e);
+      // Sem banco tambem: Vendas cai na planilha, como sempre caiu.
+      aoResolverEntrada();
     }).then(function(){ iniciando = false; });
+  }
+
+  // A entrada terminou (com banco e login, ou com erro). O router desenha
+  // a tela do endereco ANTES disso (router.iniciar roda primeiro), e duas
+  // telas nao sao redesenhadas pelas escutas de notas — depois de um F5
+  // ou de um link direto ficavam como nasceram: Custos em branco (a carga
+  // volta sem fazer nada enquanto nao ha' banco) e Vendas lida da
+  // planilha em vez do banco. Pode rodar mais de uma vez (login refeito).
+  function aoResolverEntrada(){
+    entradaResolvida = true;
+    // Erro de desenho aqui nao pode subir: dentro do catch do iniciar()
+    // ele pularia o then que libera a guarda `iniciando`.
+    try{
+      var tela = router.atual();
+      if(tela === 'Custos') entrarCustos();
+      else if(tela === 'Vendas') renderVendas();
+    }catch(e){ console.error('redesenho depois da entrada:', e); }
   }
   // Entrar pela barra de cima: reabre o que a sessao expirada derrubou —
   // bancos/categorias/lancamentos (iniciarLancamentos cancela as
@@ -1430,6 +1507,15 @@
   // pausa e a mensagem de erro nem chegava a ficar na tela.
   function carregarVendas(forcar){
     if(buscandoVendas || ((vendasLinhas || vendasErro) && !forcar)) return;
+    // F5 ou link direto em #Vendas: a tela e' desenhada antes de haver
+    // banco e login. Ler agora cairia na planilha publica (o banco ainda
+    // e' null) e, com as linhas em memoria, o Firestore nunca mais era
+    // tentado — no dia em que a planilha voltar a ser privada, isso vira
+    // "Erro ao ler as vendas" a cada F5. Espera a entrada terminar: o
+    // iniciar() redesenha a tela no fim, com ou sem banco (sem banco, cai
+    // na planilha como sempre). O botao Recarregar (forcar) nao espera.
+    // O typeof e' porque os testes rodam esta funcao sozinha.
+    if(!forcar && typeof entradaResolvida !== 'undefined' && !entradaResolvida) return;
     buscandoVendas = true;
     vendasErro = null;
     if(router.atual() === 'Vendas') $('statusVendas').textContent = 'Carregando vendas...';
@@ -1584,7 +1670,8 @@
     else if(vendasLinhas) status.textContent = vendasLinhas.length + ' linhas de venda' + origemTxt + ' · vínculos ' +
       (carregouVinculos ? 'carregados'
         : (erroVinculos ? 'NÃO carregaram — use "Recarregar vendas"' : 'carregando...'));
-    else status.textContent = '';
+    // Antes do login nada e' lido (ver carregarVendas): a tela diz o que espera.
+    else status.textContent = entradaResolvida ? '' : 'Aguardando o acesso para ler as vendas...';
 
     montarPeriodoVendas();
     var p = periodoEscolhido();
@@ -2821,10 +2908,14 @@
     });
   }
 
-  function renderAtual(){
+  // forcar: desenha mesmo sem nada carregado (o "Tentar de novo" de uma
+  // carga que falhou — a tela tem de voltar a dizer "carregando").
+  function renderAtual(forcar){
     // As telas sem notas (Lancamentos, Custos, Cadastros) nao esperam
-    // por uma carga que, nelas, pode nem ter sido pedida.
-    if(!TELAS_SEM_NOTAS[router.atual()] && !carregouNotas && !carregouDuplicatas) return;
+    // por uma carga que, nelas, pode nem ter sido pedida. Com a carga
+    // FALHADA tambem desenha: e' o que troca o "carregando..." pelo
+    // "Não carregou — Tentar de novo".
+    if(!forcar && !TELAS_SEM_NOTAS[router.atual()] && !carregouNotas && !carregouDuplicatas && !falhaCarga) return;
     var ativo = document.activeElement;
     // Previsao de entrega (date, digitada por partes) ou numero da nota
     // devolvida sendo digitados: redesenhar agora trocaria o campo
@@ -2933,7 +3024,7 @@
     var painelPronto = carregouDuplicatas && carregouPgtosInternos && carregouNotas;
     function preencher(idQtd, idValor, lista, sufixo){
       if(!painelPronto){
-        $(idQtd).textContent = 'carregando...';
+        $(idQtd).textContent = falhaCarga ? 'não carregou' : 'carregando...';
         $(idValor).textContent = '--';
         return;
       }
@@ -2951,7 +3042,7 @@
     if(!carregouNotas){
       // "R$ 0,00 · 0 nota(s)" antes de as notas chegarem tambem e' afirmacao.
       $('kReceberValor').textContent = '--';
-      $('kReceberQtd').textContent = 'carregando...';
+      $('kReceberQtd').textContent = falhaCarga ? 'não carregou' : 'carregando...';
     } else {
       $('kReceberValor').textContent = brl(nfeAReceber.reduce(function(s,n){ return s + (n.valorTotal||0); }, 0));
       $('kReceberQtd').textContent = nfeAReceber.length + ' nota(s)';
@@ -2978,7 +3069,7 @@
     function htmlTop(grupos){
       // Mesmo motivo dos cartoes: "Nada aqui 🎉" e' uma afirmacao, e
       // ainda nao ha' o que afirmar enquanto as duplicatas carregam.
-      if(!painelPronto) return '<p class="nota-explicativa" style="margin:0;">Carregando...</p>';
+      if(!painelPronto) return '<p class="nota-explicativa" style="margin:0;">' + htmlCarregando('Carregando...') + '</p>';
       if(!grupos.length) return '<p class="nota-explicativa" style="margin:0;">Nada aqui. 🎉</p>';
       return grupos.map(function(g){
         return '<div class="top-forn-row"><div><div class="top-forn-nome">' + escapeHtml(g.nome) + '</div>' +
@@ -3092,7 +3183,7 @@
     // carregamento do htmlTop: nada de afirmar R$ 0 antes dos dados.
     var prox5Html;
     if(!painelPronto){
-      prox5Html = '<p class="nota-explicativa" style="margin:0;">Carregando...</p>';
+      prox5Html = '<p class="nota-explicativa" style="margin:0;">' + htmlCarregando('Carregando...') + '</p>';
     } else {
       var totalProx5 = dosProx5.reduce(function(s,d){ return s + (d.valor||0); }, 0);
       var projetadoProx5 = projetados.reduce(function(s,d){ return s + (d.valor||0); }, 0);
@@ -3299,7 +3390,7 @@
     if(!carregouNotas){
       aplicarModoImportar();
       ['chipQtdNfe', 'chipQtdNfse', 'chipQtdCanc', 'totalImportar', 'totalCanc'].forEach(function(id){ $(id).textContent = ''; });
-      $('tabelaImportar').innerHTML = $('tabelaCanc').innerHTML = '<p class="nota-explicativa">Carregando notas...</p>';
+      $('tabelaImportar').innerHTML = $('tabelaCanc').innerHTML = '<p class="nota-explicativa">' + htmlCarregando('Carregando notas...') + '</p>';
       $('maisImportarBtn').style.display = $('maisCancBtn').style.display = 'none';
       return;
     }
@@ -3516,8 +3607,29 @@
     });
   });
 
+  // Data de previsao que pode ser gravada: aaaa-mm-dd com ano entre 2020
+  // e 2099. E' A MESMA funcao do index.html (Calculadora, tela NF-e
+  // Emitidas) — copiada para ca' porque as duas paginas gravam o mesmo
+  // campo (previsaoEntrega); se mudar la', muda aqui. Fora disso e' ano
+  // ainda sendo digitado (0002, 0202) ou erro de dedo (20266) — nunca
+  // uma previsao de entrega de verdade.
+  function previsaoPlausivel(valor){
+    var m = /^(\d{4})-\d{2}-\d{2}$/.exec(String(valor == null ? '' : valor));
+    if(!m) return false;
+    var ano = Number(m[1]);
+    return ano >= 2020 && ano <= 2099;
+  }
+
+  // O campo de data dispara `change` a cada valor completo: digitando
+  // pelo teclado, o ano vai passando por 0002, 0020, 0202 ate' chegar em
+  // 2026. Gravar no primeiro change punha "0002-..." no banco (a nota
+  // virava "atrasada ha' centenas de milhares de dias", aqui e na NF-e
+  // Emitidas) e travava o campo no meio da digitacao. So' grava data de
+  // ano plausivel ou o campo limpo; o resto e' digitacao em andamento.
+  // Quem escolhe no calendario ja' chega com a data inteira.
   App.delegar($('tabelaImportar'), 'change', '[data-previsao]', function(inp){
     var chave = inp.dataset.previsao;
+    if(inp.value && !previsaoPlausivel(inp.value)) return;
     var anterior = (notasPorChave[chave] && notasPorChave[chave].previsaoEntrega) || '';
     inp.disabled = true;
     atualizarNota(chave, { previsaoEntrega: inp.value || null })
@@ -3539,6 +3651,20 @@
       })
       .catch(function(e){ App.toastErro('Erro ao gravar a previsão', e); inp.value = anterior; })
       .then(function(){ inp.disabled = false; });
+  });
+
+  // Saiu do campo com a data pela metade (ano implausivel): nada foi
+  // gravado, entao o campo volta a mostrar o que esta' no banco — sem
+  // isto a tela ficaria exibindo uma data que nao existe em lugar nenhum.
+  App.delegar($('tabelaImportar'), 'focusout', '[data-previsao]', function(inp){
+    if(!inp.isConnected || inp.disabled || !inp.value || previsaoPlausivel(inp.value)) return;
+    var n = notasPorChave[inp.dataset.previsao];
+    var noBanco = (n && n.previsaoEntrega) || '';
+    // Data ruim que JA' estava gravada (de antes desta guarda) e ninguem
+    // mexeu: nao ha' o que devolver nem o que avisar.
+    if(inp.value === noBanco) return;
+    inp.value = noBanco;
+    App.toast('Data de previsão incompleta — não foi gravada.', 'info');
   });
 
   // Disponivel para retirada: so' aponta o estado, sem mexer em
@@ -4118,6 +4244,19 @@
         sugestoes: sugestoesObs()
       }).then(function(r){
         if(!r) return;
+        // Reconfere a selecao DEPOIS do dialogo: item pago (ou tirado da
+        // lista) em outro computador enquanto ele estava aberto. A soma e
+        // os juros que a pessoa conferiu ja' nao valem — nada e' gravado,
+        // e ela marca de novo com a lista do jeito que esta' agora.
+        var mudaram = ids.filter(function(id){ var it = pagPorId.get(id); return !it || it.pago; });
+        if(mudaram.length){
+          App.toast(mudaram.length + ' de ' + ids.length + ' item(ns) do lote ' +
+            (mudaram.length === 1 ? 'foi pago ou saiu' : 'foram pagos ou saíram') +
+            ' da lista em outro computador enquanto o diálogo estava aberto. NADA foi gravado: a soma' +
+            (r.valorPago != null ? ' e o total pago' : '') +
+            ' que você conferiu já não valem. Confira a seleção e clique de novo em "Marcar como pagas".', 'info', 0);
+          return;
+        }
         var obs = r.obs;
         var dataPgto = r.data;
 
@@ -4172,8 +4311,11 @@
         // botao com o progresso "Gravando... N/M".
         gravandoLote = true;
 
+        var foraDoLote = 0;
         var t = gravarSelecionados(ids, btn, 'Gravando', function(item, id){
-          if(!item) return null;
+          // Ja' pago nao e' pago de novo (a reconferencia acima barra o
+          // lote inteiro; esta e' a mesma guarda do prorrogar, por item).
+          if(!item || item.pago){ foraDoLote++; return null; }
           // Em centavos: o valor do pagamento e o do lançamento contabil
           // saem do mesmo numero arredondado.
           var valorItem = App.centavos(item.valor || 0);
@@ -4220,6 +4362,7 @@
         t.promessa.then(function(){
           var msg = t.gravadas + ' item(ns) pago(s) — lançamentos contábeis criados.';
           if(dif > 0) msg += ' Juros do lote: ' + brl(dif) + '.';
+          if(foraDoLote) msg += ' ⚠ ' + foraDoLote + ' item(ns) ficaram de fora (já pagos ou fora da lista) — confira.';
           if(recorrenciasCriadas.length){
             msg += ' ' + recorrenciasCriadas.length + ' lançamento(s) recorrente(s) criado(s).';
           }
@@ -4367,7 +4510,7 @@
     // dupRecebida leem notasPorChave — sem elas, duplicata de nota
     // cancelada aparecia como a pagar durante a carga.
     if(!carregouDuplicatas || !carregouPgtosInternos || !carregouNotas){
-      $('tabelaPag').innerHTML = '<p class="nota-explicativa">Carregando pagamentos...</p>';
+      $('tabelaPag').innerHTML = '<p class="nota-explicativa">' + htmlCarregando('Carregando pagamentos...') + '</p>';
       $('totalPag').textContent = '';
       return;
     }
@@ -4744,9 +4887,59 @@
         return batch.commit();
       });
     }).then(function(r){
-      if(avisoExportado) App.toast(avisoExportado, 'info');
+      if(avisoExportado) avisarMesExportado(avisoExportado);
       return r;
     });
+  }
+
+  // O aviso de mês exportado fica na tela ATE' SER FECHADO. Era um toast
+  // de 5 segundos, que sumia junto com o "Pago": quem pagava varios
+  // seguidos nao via, e o arquivo do contador ficava diferente do app
+  // sem ninguem saber. O lote dispara um por bloco e pagamentos seguidos
+  // repetem o texto: o mesmo aviso, ainda aberto, nao empilha.
+  var toastMesExportado = null;
+  function avisarMesExportado(texto){
+    if(toastMesExportado && toastMesExportado.texto === texto &&
+       toastMesExportado.el && toastMesExportado.el.parentNode) return;
+    toastMesExportado = { texto: texto, el: App.toast(texto, 'info', 0) };
+  }
+
+  // O selo "mês já exportado" dos dialogos de pagar e de desfazer: dito
+  // ANTES de confirmar (o aviso acima so' vem depois de gravado). Sai do
+  // que ja' esta' em memoria (config/contadoresExportacao, ao vivo) —
+  // nenhuma leitura nova; se a escuta ainda nao chegou, nao afirma nada.
+  // datas: as datas (aaaa-mm-dd) em que os lançamentos caem ou de onde
+  // saem. Devolve '' quando nenhum mês delas foi exportado.
+  function seloMesExportado(datas, desfazendo){
+    if(typeof mesExportadoLc !== 'function') return '';
+    var meses = [];
+    (datas || []).forEach(function(d){
+      var m = /^\d{4}-\d{2}/.test(String(d || '')) ? String(d).substring(0, 7) : null;
+      if(m && meses.indexOf(m) === -1 && mesExportadoLc(m)) meses.push(m);
+    });
+    if(!meses.length) return '';
+    return '⚠ ' + meses.sort().map(function(m){
+      return rotuloMesLc(m) + ' já foi exportado para o contador em ' + App.fmtData(mesExportadoLc(m).em);
+    }).join('; ') + (desfazendo
+      ? ': o lançamento apagado CONTINUA no arquivo que ele recebeu — combine a correção com ele.'
+      : ': o lançamento deste pagamento NÃO está no arquivo que ele recebeu — avise-o.');
+  }
+
+  // Valor pago MUITO diferente do devido: mais de 10% para cima ou para
+  // baixo. Um zero a mais (15.000,00 num boleto de 1.500,00) gravava
+  // R$ 13.500 de juros direto na contabilidade, e um zero a menos virava
+  // "pago com desconto" — so' com um texto pequeno no dialogo. Devolve
+  // null (dentro dos 10%, ou sem base para comparar) ou
+  // { diferenca (reais, sempre positiva), paraMais, pct }.
+  // Em centavos: 10% de 33,33 nao pode depender de float.
+  function diferencaGrandeNoPagamento(valorPago, valorBase){
+    if(valorPago == null || valorBase == null) return null;
+    var pagoCent = Math.round(Number(valorPago) * 100);
+    var baseCent = Math.round(Number(valorBase) * 100);
+    if(!isFinite(pagoCent) || !(baseCent > 0)) return null;
+    var difCent = pagoCent - baseCent;
+    if(Math.abs(difCent) * 10 <= baseCent) return null; // ate' 10% (inclusive) passa direto
+    return { diferenca: Math.abs(difCent) / 100, paraMais: difCent > 0, pct: Math.abs(difCent) / baseCent * 100 };
   }
 
   // Dialogo do pagamento: data, banco (lembra o ultimo usado), valor
@@ -4777,6 +4970,21 @@
       // propria data (o vencimento) — por isso NAO vem preenchida.
       data.value = o.dataOpcional ? '' : hojeISO();
       campo(o.dataOpcional ? 'Data do pagamento (em branco = vencimento de cada boleto; nunca depois de hoje)' : 'Data do pagamento', data);
+
+      // Mês da data escolhida JA' exportado para o contador: avisado
+      // aqui, antes de confirmar, e refeito a cada troca de data. Com a
+      // data em branco (DDA) valem as datas que cada boleto vai receber
+      // (o.datasSemEscolha). Nao trava nada — so' avisa.
+      var seloMes = document.createElement('p');
+      seloMes.setAttribute('role', 'status');
+      seloMes.style.cssText = 'font-family:var(--font-mono); font-size:11.5px; color:var(--loss); margin:4px 0 0;';
+      caixa.appendChild(seloMes);
+      function atualizarSeloMes(){
+        seloMes.textContent = seloMesExportado(data.value ? [data.value] : (o.datasSemEscolha || []), false);
+      }
+      data.addEventListener('input', atualizarSeloMes);
+      data.addEventListener('change', atualizarSeloMes);
+      atualizarSeloMes();
 
       var banco = document.createElement('select');
       banco.style.cssText = estilo;
@@ -4837,6 +5045,7 @@
       cancelar.addEventListener('click', function(){ fechar(null); });
       var ok = document.createElement('button');
       ok.type = 'button'; ok.className = 'btn'; ok.textContent = o.confirmar || 'Confirmar pagamento';
+      var confirmandoValor = false; // a confirmacao de valor muito diferente esta' aberta
       ok.addEventListener('click', function(){
         if(!/^\d{4}-\d{2}-\d{2}$/.test(data.value) && !(o.dataOpcional && data.value === '')){
           erro.textContent = 'Escolha a data do pagamento.'; erro.style.display = ''; data.focus(); return;
@@ -4857,8 +5066,37 @@
             '). Para desconto, pague o boleto com desconto individualmente.';
           erro.style.display = ''; valor.focus(); return;
         }
-        try{ if(banco.value) localStorage.setItem('ultimoBancoPag', banco.value); }catch(e){}
-        fechar({ data: data.value || null, bancoId: banco.value || null, valorPago: v, obs: obs.value.trim() || null });
+        var resposta = { data: data.value || null, bancoId: banco.value || null, valorPago: v, obs: obs.value.trim() || null };
+        function concluir(){
+          try{ if(banco.value) localStorage.setItem('ultimoBancoPag', banco.value); }catch(e){}
+          fechar(resposta);
+        }
+        // Valor MUITO diferente do devido (mais de 10%, para cima ou para
+        // baixo): confirmacao propria, com os dois valores e a diferenca,
+        // ANTES de gravar. Este dialogo fica aberto por baixo — "Corrigir"
+        // volta para ele com tudo como estava. Vale para o boleto, para o
+        // pagamento interno e para o total do lote; no DDA (semValor) nao
+        // ha' valor digitado.
+        var grande = o.semValor ? null : diferencaGrandeNoPagamento(v, o.valorBase);
+        if(!grande){ concluir(); return; }
+        if(confirmandoValor) return; // a pergunta ja' esta' na tela
+        confirmandoValor = true;
+        App.confirmar({
+          titulo: 'Valor muito diferente do devido',
+          mensagem: 'Você digitou ' + brl(v) + ' e o valor devido é ' + brl(o.valorBase) + '.\n\n' +
+            'Diferença: ' + brl(grande.diferenca) + ' a ' + (grande.paraMais ? 'MAIS' : 'MENOS') +
+            ' (' + Math.round(grande.pct).toLocaleString('pt-BR') + '% do devido).\n\n' +
+            (grande.paraMais
+              ? 'Gravando assim, essa diferença entra na contabilidade como juros/acréscimo do pagamento.'
+              : 'Gravando assim, o pagamento fica registrado por um valor MENOR que o devido (desconto).') +
+            '\n\nSe foi erro de digitação (um zero a mais ou a menos), corrija o valor.',
+          confirmar: 'Gravar ' + brl(v) + ' mesmo assim',
+          cancelar: 'Corrigir o valor',
+          perigo: true
+        }).then(function(sim){
+          confirmandoValor = false;
+          if(sim) concluir(); else valor.focus();
+        });
       });
       acoes.appendChild(cancelar); acoes.appendChild(ok);
       caixa.appendChild(acoes);
@@ -4878,6 +5116,27 @@
   // dois cliques abriam dois dialogos e gravavam duas vezes. A trava
   // vive fora do DOM.
   var pagandoId = null;
+
+  // O item continua EM ABERTO depois do dialogo de pagar? O dialogo fica
+  // aberto o tempo que a pessoa quiser, e nesse intervalo outro
+  // computador pode pagar (ou excluir) o mesmo item. Pagar de novo
+  // regravava data, banco e valor por cima, refazia o lançamento
+  // contabil e APAGAVA o lançamento de juros do pagamento do outro —
+  // sem uma palavra. O prorrogar ja' reconferia; o pagar, nao.
+  // atual: o documento como esta' em memoria AGORA (null = sumiu).
+  // Devolve o texto do aviso (e nada e' gravado) ou null (pode pagar).
+  function motivoParaNaoPagar(atual){
+    if(!atual){
+      return 'Este item saiu da lista enquanto o diálogo estava aberto (excluído ou alterado em outro computador). ' +
+        'Nada foi gravado — confira a tela e tente de novo.';
+    }
+    if(atual.pago === true){
+      return 'Este item foi marcado como pago em outro computador enquanto o diálogo estava aberto' +
+        (atual.dataPagamento ? ' (pagamento de ' + fmtData(atual.dataPagamento) + ')' : '') +
+        '. Nada foi gravado aqui — se o pagamento de lá estiver errado, desfaça-o e pague de novo.';
+    }
+    return null;
+  }
 
   // A trava fica presa ate' o servidor confirmar a gravacao anterior.
   // Em rede lenta a linha ja' aparece "✓ pago" (escrita local) e os
@@ -4950,10 +5209,16 @@
   // Lançamentos) — nao pode acontecer num clique acidental. Devolve
   // (Promise) null se a pessoa desistiu, ou { apagarAvulsos } com os
   // juros de lote que vao embora no MESMO batch.
-  function confirmarDesfazer(rotulo, prefixo, consultarLote){
+  // dataPagamento: a data do pagamento que esta' sendo desfeito — se o
+  // mês dela (ou o do juros de lote que vai junto) ja' foi exportado
+  // para o contador, a confirmacao diz ANTES de desfazer.
+  function confirmarDesfazer(rotulo, prefixo, consultarLote, dataPagamento){
     return (consultarLote ? jurosDeLoteDe(prefixo) : Promise.resolve([])).then(function(lotes){
       return perguntarJurosDoLote(lotes).then(function(apagar){
         var somaJuros = (lotes || []).reduce(function(s, l){ return s + (l.valor || 0); }, 0);
+        var seloExportado = seloMesExportado([dataPagamento].concat(apagar.map(function(a){
+          return a.data || (a.mes ? a.mes + '-01' : null);
+        })), true);
         return App.confirmar({
           titulo: 'Desfazer o pagamento',
           mensagem: rotulo +
@@ -4964,7 +5229,8 @@
             (lotes && lotes.length
               ? '\n\nO lançamento de juros do lote (' + brl(somaJuros) + ') ' +
                 (apagar.length ? 'também será apagado.' : 'será MANTIDO: continua na tela Lançamentos.')
-              : ''),
+              : '') +
+            (seloExportado ? '\n\n' + seloExportado : ''),
           confirmar: 'Desfazer',
           perigo: true
         }).then(function(ok){ return ok ? { apagarAvulsos: apagar } : null; });
@@ -5064,7 +5330,7 @@
       // lançamentos vao no MESMO batch: nada fica pela metade. So'
       // duplicata paga em lote (pagoEmLote) pode ter juros de lote —
       // as outras nem consultam.
-      confirmarDesfazer(fornecedorDaDuplicata(d) + ' · ' + brl(d.valor), 'dup_' + id, d.pagoEmLote === true).then(function(c){
+      confirmarDesfazer(fornecedorDaDuplicata(d) + ' · ' + brl(d.valor), 'dup_' + id, d.pagoEmLote === true, d.dataPagamento).then(function(c){
         if(!c) return null;
         return gravarPagamentos([{ colecao: 'duplicatas', id: id,
           dados: { pago:false, dataPagamento:null, obsPagamento:null,
@@ -5085,6 +5351,10 @@
         sugestoes: sugestoesObs()
       }).then(function(r){
         if(!r) return;
+        // Reconfere DEPOIS do dialogo, no que esta' em memoria agora:
+        // paga em outro computador nesse meio-tempo, nada e' gravado aqui.
+        var motivo = motivoParaNaoPagar(duplicatas.find(function(x){ return x.id === id; }) || null);
+        if(motivo){ App.toast(motivo, 'info', 0); return; }
         b.disabled = true;
         var pares = LancamentosNucleo.lancamentosDePagamento({
           tipo: 'fornecedor', id: id, data: r.data, valor: App.centavos(d.valor || 0),
@@ -5121,7 +5391,7 @@
     if(!marcado){
       pagandoId = id;
       // Interno nao tem a marca pagoEmLote: consulta sempre (1 leitura).
-      confirmarDesfazer((pgto.descricao || 'Pagamento interno') + ' · ' + brl(pgto.valor), 'int_' + id, true).then(function(c){
+      confirmarDesfazer((pgto.descricao || 'Pagamento interno') + ' · ' + brl(pgto.valor), 'int_' + id, true, pgto.dataPagamento).then(function(c){
         if(!c) return null;
         return gravarPagamentos([{ colecao: 'pagamentosInternos', id: id,
           dados: { pago:false, dataPagamento:null, obsPagamento:null, bancoPagamento:null, valorPago:null },
@@ -5143,6 +5413,11 @@
         sugestoes: sugestoesObs()
       }).then(function(r){
         if(!r) return;
+        // Mesma reconferencia da duplicata. Excluido em outro computador
+        // tambem para aqui: o set com merge recriaria um pagamento
+        // fantasma, so' com os campos do pagamento.
+        var motivo = motivoParaNaoPagar(pgtoInternoPorId(id));
+        if(motivo){ App.toast(motivo, 'info', 0); return; }
         var pares = LancamentosNucleo.lancamentosDePagamento({
           tipo: 'interno', id: id, data: r.data, valor: App.centavos(pgto.valor || 0),
           valorPago: r.valorPago, bancoId: r.bancoId,
@@ -5211,30 +5486,40 @@
     var lista = recorrentesInterrompidos();
     if(!lista.length){ el.style.display = 'none'; el.innerHTML = ''; return; }
     el.style.display = '';
+    var travado = criandoProximas ? ' disabled' : '';
+    // Cada item tem o SEU "criar" e o seu "não repete mais": a lista
+    // mistura o que falhou (aluguel) com o que acabou de proposito
+    // (consorcio quitado), e um botao so' para todos criava conta
+    // fantasma de quem ja' tinha terminado.
     el.innerHTML = '<p class="nota-explicativa" style="margin:0 0 12px;">⚠ ' + lista.length +
       ' pagamento(s) recorrente(s) pago(s) sem a parcela seguinte: ' +
       lista.map(function(p){
         return '<strong>' + escapeHtml(p.descricao || 'Sem descrição') + '</strong> (próxima em ' +
           fmtData(calcularProximoVencimento(p)) + ') ' +
+          '<button type="button" class="acao-mini" data-criar-rec="' + escapeHtml(p.id) + '"' + travado +
+          ' title="Cria só a próxima parcela deste pagamento"' +
+          ' aria-label="Criar a próxima parcela de ' + escapeHtml(p.descricao || 'Pagamento') + '">criar</button> ' +
           '<button type="button" class="acao-mini" data-encerrar-rec="' + escapeHtml(p.id) + '"' +
           ' title="Este pagamento deixa de repetir todo mês"' +
           ' aria-label="' + escapeHtml(p.descricao || 'Pagamento') + ' não repete mais">não repete mais</button>';
       }).join(' · ') +
-      ' <button type="button" class="acao-mini" id="btnCriarProximas"' + (criandoProximas ? ' disabled' : '') +
-      '>Criar próximas parcelas</button></p>';
+      ' <button type="button" class="acao-mini" id="btnCriarProximas"' + travado +
+      ' title="Cria a próxima parcela de todos os listados (pede confirmação)">Criar próximas parcelas</button></p>';
   }
 
-  App.delegar($('avisoRecorrentes'), 'click', '#btnCriarProximas', function(){
-    if(criandoProximas) return;
-    var lista = recorrentesInterrompidos();
-    if(!lista.length) return;
+  // Cria a parcela seguinte de cada pagamento da lista, um por vez (cada
+  // criacao e' uma consulta + uma transacao). E' o caminho unico do
+  // "criar" de um item e do "Criar próximas parcelas" de todos.
+  function criarProximasDe(lista){
+    if(criandoProximas || !lista.length) return;
     criandoProximas = true;
     renderAvisoRecorrentes();
     var criadas = 0, jaExistiam = 0, falhas = 0;
-    // Uma por vez: cada criacao e' uma consulta + uma transacao.
     lista.reduce(function(fila, p){
       return fila.then(function(){
-        return criarProximoRecorrente(p).then(function(res){
+        // Dentro de um then: erro na montagem tambem vira falha contada,
+        // e nao uma corrente quebrada com o botao travado para sempre.
+        return Promise.resolve().then(function(){ return criarProximoRecorrente(p); }).then(function(res){
           if(res.motivo === 'criado') criadas++; else jaExistiam++;
         }, function(e){ console.error('proxima parcela de ' + p.id + ':', e); falhas++; });
       });
@@ -5245,6 +5530,37 @@
       App.toast(msg, falhas ? 'erro' : 'ok');
       criandoProximas = false;
       renderAvisoRecorrentes();
+    });
+  }
+
+  // "criar" de UM item.
+  App.delegar($('avisoRecorrentes'), 'click', '[data-criar-rec]', function(b){
+    var id = b.dataset.criarRec;
+    criarProximasDe(recorrentesInterrompidos().filter(function(p){ return p.id === id; }));
+  });
+
+  // "Criar próximas parcelas" de TODOS: so' com confirmacao, e a
+  // confirmacao lista os nomes — quem acabou de proposito aparece ali,
+  // e da' tempo de cancelar e usar o "não repete mais" dele.
+  App.delegar($('avisoRecorrentes'), 'click', '#btnCriarProximas', function(){
+    if(criandoProximas) return;
+    var lista = recorrentesInterrompidos();
+    if(!lista.length) return;
+    App.confirmar({
+      titulo: 'Criar a próxima parcela de todos',
+      mensagem: 'Vai ser criada a parcela seguinte de ' + lista.length + ' pagamento(s) recorrente(s):\n\n' +
+        lista.map(function(p){
+          return '• ' + (p.descricao || 'Sem descrição') + ' — ' + brl(p.valor) + ', próxima em ' + fmtData(calcularProximoVencimento(p));
+        }).join('\n') +
+        '\n\nAlgum deles já ACABOU (a parcela seguinte foi apagada de propósito)? Cancele e use "não repete mais" nele — ' +
+        'ou crie um por um pelo botão "criar" de cada item.',
+      confirmar: lista.length === 1 ? 'Criar a parcela' : 'Criar as ' + lista.length + ' parcelas'
+    }).then(function(ok){
+      if(!ok) return;
+      // So' o que a pessoa VIU na confirmacao e continua interrompido agora.
+      var vistos = Object.create(null);
+      lista.forEach(function(p){ vistos[p.id] = true; });
+      criarProximasDe(recorrentesInterrompidos().filter(function(p){ return vistos[p.id]; }));
     });
   });
 
@@ -5590,7 +5906,7 @@
 
   function renderFornecedores(){
     if(!carregouNotas || !carregouDuplicatas){
-      $('tabelaForn').innerHTML = '<p class="nota-explicativa">Carregando notas e duplicatas...</p>';
+      $('tabelaForn').innerHTML = '<p class="nota-explicativa">' + htmlCarregando('Carregando notas e duplicatas...') + '</p>';
       $('totalForn').textContent = '';
       return;
     }
@@ -5735,7 +6051,7 @@
     // "Nenhuma nota cancelada" antes de as notas chegarem seria afirmar
     // sem saber (quem chama pela busca ou pelo "mostrar mais" cai aqui).
     if(!carregouNotas){
-      $('tabelaCanc').innerHTML = '<p class="nota-explicativa">Carregando notas...</p>';
+      $('tabelaCanc').innerHTML = '<p class="nota-explicativa">' + htmlCarregando('Carregando notas...') + '</p>';
       $('totalCanc').textContent = '';
       $('maisCancBtn').style.display = 'none';
       return;
@@ -6048,7 +6364,7 @@
     // chegaram, nenhum veredito — "cobranca sem nota" sobre uma base
     // vazia seria acusar 36 boletos de fraude durante o carregamento.
     if(!carregouDuplicatas || !carregouNotas){
-      alvo.innerHTML = '<p class="nota-explicativa" style="margin-top:14px;">Carregando as duplicatas... a conferência aparece sozinha.</p>';
+      alvo.innerHTML = '<p class="nota-explicativa" style="margin-top:14px;">' + htmlCarregando('Carregando as duplicatas... a conferência aparece sozinha.') + '</p>';
       return;
     }
 
@@ -6380,6 +6696,9 @@
         bancos: contabil.bancos,
         semValor: true,
         dataOpcional: true,
+        // Com a data em branco cada boleto recebe a sua: o selo de mês
+        // exportado do dialogo olha para essas datas.
+        datasSemEscolha: itens.map(function(l){ return dataDaBaixaDda(l, null, hojeBaixa); }),
         confirmar: 'Marcar como pagas',
         sugestoes: sugestoesObs()
       }).then(function(r){
@@ -6884,7 +7203,14 @@
       '<strong>Prévia da importação de ' + escapeHtml(p.mes) + ':</strong> ' + p.lancamentos.length + ' lançamento(s) em ' + p.arquivos + ' arquivo(s) · custo operacional ' +
       brl(res.custoOperacionalCentavos / 100) + ' · a classificar ' + brl(res.pendenteCentavos / 100) +
       cuTextoReimportacao(cuCompararPrevia()) +
-      lista('⚠ ' + p.problemas.length + ' linha(s) que não consegui ler (ficam de fora)', p.problemas.map(function(x){ return x.texto; })) +
+      // 'possivelColisao' nao e' linha ilegivel: e' lançamento sem
+      // sequencial tratado como copia de outro, com historico diferente.
+      (function(){
+        var colisoes = p.problemas.filter(function(x){ return x.tipo === 'possivelColisao'; });
+        var ilegiveis = p.problemas.filter(function(x){ return x.tipo !== 'possivelColisao'; });
+        return lista('⚠ ' + ilegiveis.length + ' linha(s) que não consegui ler (ficam de fora)', ilegiveis.map(function(x){ return x.texto; })) +
+          lista('⚠ ' + colisoes.length + ' lançamento(s) tratado(s) como repetido(s) — confira se são mesmo o mesmo', colisoes.map(function(x){ return x.texto; }));
+      })() +
       lista(p.foraDoMes.length + ' lançamento(s) de outro mês (ficam de fora)', p.foraDoMes.map(function(l){ return (l.arquivo || '') + ' · ' + fmtData(l.data) + ' · ' + l.historico + ' · ' + brl(l.valorCentavos / 100); })) +
       lista(p.ignorados.length + ' arquivo(s) ignorado(s)', p.ignorados.map(function(i){ return i.arquivo + ' — ' + i.motivo; })) +
       (p.linhasDeModelo ? '<p class="nota-explicativa" style="margin:6px 0 0;">' + p.linhasDeModelo +
@@ -7276,7 +7602,7 @@
     var alvo = $('resultadoSim');
     $('chkProjetado').checked = simulacao.projetado !== false;
     if(!carregouDuplicatas || !carregouNotas || !carregouPgtosInternos){
-      alvo.innerHTML = '<p class="nota-explicativa">Carregando as coleções... o resultado aparece sozinho.</p>';
+      alvo.innerHTML = '<p class="nota-explicativa">' + htmlCarregando('Carregando as coleções... o resultado aparece sozinho.') + '</p>';
       return;
     }
 
@@ -7408,7 +7734,7 @@
 
   function renderSimulador(){
     if(!carregouNotas || !carregouDuplicatas){
-      $('linhasSim').innerHTML = '<p class="nota-explicativa">Carregando notas e duplicatas...</p>';
+      $('linhasSim').innerHTML = '<p class="nota-explicativa">' + htmlCarregando('Carregando notas e duplicatas...') + '</p>';
       $('resultadoSim').innerHTML = '';
       return;
     }

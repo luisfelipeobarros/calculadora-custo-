@@ -279,7 +279,17 @@ eq('planilha: uma linha por produto com as datas', (r => [r.length, r[0]['Pedido
   // O fornecedor juntou dois pedidos numa linha de 200: cada cotacao leva os seus 100.
   const rs5 = N.casarCotacoesComNotas([A, B], [notaX('N3', '30', '2026-10-25', 200)], {}, {}, '2026-10-26');
   eq('linha de nota que cobre dois pedidos atende os dois (100 para cada), sem parcial',
-    [resumo(rs5, 'A'), resumo(rs5, 'B'), rs5.map(x => x.resultado.itens[0].parcial)], ['transito:30:100', 'transito:30:200', [null, null]]);
+    [resumo(rs5, 'A'), resumo(rs5, 'B'), rs5.map(x => x.resultado.itens[0].parcial)], ['transito:30:100', 'transito:30:100', [null, null]]);
+  // (30/12/2026: a quantidade gravada e' a ATRIBUIDA ao item — a cotacao
+  // que casava primeiro ficava com qtdNfe 200 para um pedido de 100.)
+  eq('quantidade gravada nunca passa do pedido quando a linha cobre dois (notasNfe e qtdNfe)',
+    rs5.map(x => [x.resultado.itens[0].qtdNfe, x.resultado.itens[0].notasNfe.map(n => n.qtd)]), [[100, [100]], [100, [100]]]);
+  eq('rodar de novo sobre a linha de 200 nao muda nada',
+    N.casarCotacoesComNotas(aplicar(rs5), [notaX('N3', '30', '2026-10-25', 200)], {}, {}, '2026-10-27').map(x => x.resultado.mudou), [false, false]);
+  // Dado antigo (gravado com a linha inteira) se corrige sozinho na sincronizacao seguinte.
+  const velho200 = aplicar(rs5).map(c => c.id === 'B' ? Object.assign({}, c, { itens: [Object.assign({}, c.itens[0], { qtdNfe: 200, notasNfe: [Object.assign({}, c.itens[0].notasNfe[0], { qtd: 200 })] })] }) : c);
+  eq('cotacao gravada com a linha inteira (200) volta para os 100 dela',
+    (r => [resumo(r, 'A'), resumo(r, 'B')])(N.casarCotacoesComNotas(velho200, [notaX('N3', '30', '2026-10-25', 200)], {}, {}, '2026-10-27')), ['transito:30:100', 'transito:30:100']);
   // Sobrou so' parte da linha: a segunda cotacao fica com faturamento parcial.
   const rs6 = N.casarCotacoesComNotas([A, B], [notaX('N4', '40', '2026-10-25', 160)], {}, {}, '2026-10-26');
   eq('sobra de 60 numa linha de 160: a cotacao seguinte fica parcial (60 de 100), nao fechada',
@@ -449,6 +459,166 @@ eq('catalogo gravado sem o mapa solto (um campo de texto so)', [typeof novo.doc.
   eq('Excel traz os dias', [N.linhasExcel([z['1']])[0]['Dias zerado'], N.linhasExcel([z['1']])[0]['Zerado há (dias)']], [46, 5]);
   const antigo = N.lerPlanilhaVendas([cab.slice(0, 11), lin('1', 0, 910, 50, 46, 5).slice(0, 11)]);
   eq('relatorio sem as colunas novas continua igual', [antigo.itens.length, 'diasZerado' in antigo.itens[0]], [1, false]);
+}
+
+// ── Auditoria de 30/12/2026 ──────────────────────────────────
+{
+  // 1. Dois pedidos do mesmo produto: a baixa e' por QUANTIDADE, com a
+  //    data de EMISSAO da nota (nao a da entrada no ERP).
+  const prod = { p1: { n: 'PISO P1', e: '7890000000017', v: 600, q: 0 } };
+  const base = { produtos: prod, periodoDias: 60, parametros: { coberturaDias: 30, pedidoVelhoDias: 60, compraMinima: 0, minVendasFeitas: 0 }, fichas: {}, hoje: '2026-10-28' };
+  const ped = (id, em, qtd, extra) => ({ id, fornecedor: 'F', itens: [Object.assign({ codigo: 'p1', status: 'pedido', quantidadeEsperada: qtd, pedidoEm: em }, extra || {})] });
+  const nf = (chave, em, qtd) => ({ chave, numero: chave, dataEmissao: em, nomeEmitente: 'F', itens: [{ ean: '7890000000017', qtd }] });
+  const radar = (cots, docs, estado) => N.calcularRadar(Object.assign({}, base, { carteira: N.carteira(cots), movimentos: N.movimentos(docs, estado || {}) }))[0];
+  const AB = [ped('A', '2026-10-01', 100), ped('B', '2026-10-20', 100)];
+  // alvo = 600/60 x 30 = 300
+  const entre = radar(AB, [nf('N1', '2026-10-10', 100)]);
+  eq('dois pedidos, nota ENTRE eles: so o antigo virou a nota; o novo segue em carteira (300 - 100 - 100 = 100)',
+    [entre.carteira.aberto, entre.flags.carteira, entre.carteira.faturada, entre.sugestao], [100, true, false, 100]);
+  const depois = radar(AB, [nf('N1', '2026-10-25', 100)]);
+  eq('dois pedidos de 100 e UMA nota de 100 depois dos dois: a nota atende um so (o mais antigo) — carteira 100, sugestao 100 (era 200)',
+    [depois.carteira.aberto, depois.faturado.qtd, depois.sugestao], [100, 100, 100]);
+  const duas = radar(AB, [nf('N1', '2026-10-25', 100), nf('N2', '2026-10-26', 100)]);
+  eq('duas notas de 100 depois dos dois pedidos: os dois saem da carteira', [duas.carteira.aberto, duas.carteira.faturada, duas.sugestao], [0, true, 100]);
+  // Recompra antes de a carga anterior entrar no ERP.
+  const erp = radar([ped('A', '2026-10-01', 100), ped('B', '2026-10-10', 100)], [nf('N1', '2026-10-05', 100)], { N1: { noSistema: true, noSistemaEm: '2026-10-15' } });
+  eq('nota emitida ANTES do 2o pedido e recebida no ERP depois dele: o 2o pedido nao esta entregue, segue em carteira',
+    [erp.carteira.entregue, erp.carteira.aberto, erp.flags.carteira, erp.recebido.em], [false, 100, true, '2026-10-15']);
+  eq('um pedido so, com a nota dele recebida: entregue, fora da carteira',
+    (l => [l.carteira.entregue, l.carteira.aberto])(radar([ped('A', '2026-10-01', 100)], [nf('N1', '2026-10-05', 100)], { N1: { noSistema: true, noSistemaEm: '2026-10-15' } })), [true, 0]);
+  // Quantidades parciais.
+  const sobra = radar(AB, [nf('N1', '2026-10-25', 150)]);
+  eq('nota de 150 para dois pedidos de 100: faltam 50 do pedido novo em carteira (300 - 50 - 150 = 100)', [sobra.carteira.aberto, sobra.sugestao], [50, 100]);
+  const menos = radar([ped('A', '2026-10-01', 100)], [nf('N1', '2026-10-25', 60)]);
+  eq('nota de 60 para um pedido de 100: os 40 que faltam continuam em carteira (nao somem com a nota)',
+    [menos.carteira.aberto, menos.carteira.faturada, menos.flags.carteira, menos.sugestao], [40, false, true, 300 - 40 - 60]);
+  eq('diferenca de caixa (99,84 de 100 m2): pedido atendido por inteiro',
+    (l => [l.carteira.aberto, l.carteira.faturada])(radar([ped('A', '2026-10-01', 100)], [nf('N1', '2026-10-25', 99.84)])), [0, true]);
+  const parte = N.calcularRadar(Object.assign({}, base, { hoje: '2027-02-01', carteira: N.carteira([ped('A', '2026-10-01', 100)]), movimentos: N.movimentos([nf('N1', '2026-10-25', 60)], {}) }))[0];
+  eq('o que faltou de um pedido atendido em parte envelhece contado da ultima nota (99 dias): sai da carteira e cai em Pedido antigo',
+    [parte.carteira.aberto, parte.carteira.velho, parte.carteira.dias, parte.flags.pedidoAntigo], [0, true, 99, true]);
+  // Nota que ja' tem dono (casada num item de cotacao) nao da' baixa em outro pedido.
+  const casadaEmOutro = [
+    { id: 'X', fornecedor: 'F', itens: [{ codigo: 'p1', status: 'transito', quantidadeEsperada: 100, pedidoEm: '2026-10-01', chaveNfe: 'N1', notasNfe: [{ chave: 'N1', numero: 'N1', em: '2026-10-25', qtd: 100, recebida: false }], qtdNfe: 100 }] },
+    ped('B', '2026-10-20', 100)];
+  const dono = radar(casadaEmOutro, [nf('N1', '2026-10-25', 100)]);
+  eq('nota ja casada com o item de outra cotacao nao baixa o pedido novo (carteira 100 + faturado 100)',
+    [dono.carteira.aberto, dono.carteira.faturada, dono.sugestao], [100, false, 100]);
+  eq('casamento antigo, sem a quantidade gravada, fica com a nota inteira',
+    radar([{ id: 'X', fornecedor: 'F', itens: [{ codigo: 'p1', status: 'transito', quantidadeEsperada: 100, chaveNfe: 'N1' }] }, ped('B', '2026-10-20', 100)], [nf('N1', '2026-10-25', 300)]).carteira.aberto, 100);
+  eq('produto em duas linhas da mesma nota soma numa nota so nos movimentos',
+    N.movimentos([{ chave: 'N1', numero: '1', dataEmissao: '2026-10-25', nomeEmitente: 'F', itens: [{ ean: '7890000000017', qtd: 60 }, { ean: '7890000000017', qtd: 40 }] }], {})['7890000000017'].notas,
+    [{ chave: 'N1', qtd: 100, em: '2026-10-25', recebida: false }]);
+  // Carteira e movimentos no formato antigo (montados por fora): a mesma regra.
+  const antigo = N.calcularRadar(Object.assign({}, base, { carteira: { p1: { qtd: 100, em: '2026-10-01', fornecedor: 'F', cotacoes: 1 } },
+    movimentos: { '7890000000017': { faturado: { qtd: 60, em: '2026-10-25', fornecedor: 'F', numero: '1' }, recebido: null } } }))[0];
+  eq('formato antigo (sem pedidos[] nem notas[]): continua funcionando, com a baixa por quantidade', [antigo.carteira.aberto, antigo.sugestao], [40, 200]);
+
+  // 4. Mesmo produto em duas linhas da nota (lotes): vale a soma.
+  const cot1 = (id, em, qtd, extra) => ({ id, fornecedor: 'CERAMICA X', data: em, chavesNfe: [], itens: [Object.assign(
+    { codigo: '1', codigoRecebido: 'FX-1', produto: 'PISO A 60X60', quantidadeEsperada: qtd, status: 'pedido', pedidoEm: em }, extra || {})] });
+  const notaL = (chave, em, qtds) => ({ chave, numero: chave, dataEmissao: em, nomeEmitente: 'CERAMICA X LTDA', itens: qtds.map(q => ({ codigo: 'FX-1', qtd: q, vUnit: 10 })) });
+  const r64 = N.casarCotacaoComNotas(cot1('c1', '2026-10-01', 100), [notaL('L1', '2026-10-05', [60, 40])], { L1: { noSistema: true, noSistemaEm: '2026-10-08' } }, {}, '2026-10-10');
+  eq('nota com o produto em duas linhas (60 + 40) fecha o pedido de 100, sem parcial',
+    [r64.itens[0].status, r64.itens[0].qtdNfe, r64.itens[0].parcial, r64.usos], ['recebido', 100, null, [{ chave: 'L1', i: 0, qtd: 60 }, { chave: 'L1', i: 1, qtd: 40 }]]);
+  const preso = cot1('c1', '2026-10-01', 100, { status: 'transito', chaveNfe: 'L1', numeroNfe: 'L1', qtdNfe: 60, parcial: { faturado: 60, pedido: 100 },
+    notasNfe: [{ chave: 'L1', numero: 'L1', em: '2026-10-05', qtd: 60, recebida: true }] });
+  const solto = N.casarCotacoesComNotas([Object.assign({}, preso, { chavesNfe: ['L1'] })], [notaL('L1', '2026-10-05', [60, 40])], { L1: { noSistema: true, noSistemaEm: '2026-10-08' } }, {}, '2026-10-10')[0].resultado;
+  eq('item que ficou parcial pela regra antiga (so a 1a linha) se completa sozinho na sincronizacao seguinte',
+    [solto.itens[0].status, solto.itens[0].qtdNfe, solto.itens[0].parcial, solto.usos], ['recebido', 100, null, [{ chave: 'L1', i: 1, qtd: 40 }]]);
+  const rsL = N.casarCotacoesComNotas([cot1('A', '2026-09-01', 100), cot1('B', '2026-10-20', 100)], [notaL('L2', '2026-10-25', [60, 40, 100])], {}, {}, '2026-10-26');
+  eq('consumo por linha: duas cotacoes de 100 e uma nota de 60 + 40 + 100 — cada uma fecha com os seus 100',
+    rsL.map(x => [x.cotacao.id, x.resultado.itens[0].qtdNfe, x.resultado.itens[0].parcial, x.resultado.usos.map(u => u.i + ':' + u.qtd)]),
+    [['B', 100, null, ['0:60', '1:40']], ['A', 100, null, ['2:100']]]);
+  // Uma nota de 60 + 60 para dois pedidos de 99,84: o primeiro leva a 1a
+  // linha e 39,84 da 2a; o segundo fica com os 20,16 que sobraram. Na
+  // rodada seguinte NADA muda — antes a quantidade era redistribuida
+  // pelas linhas "na ordem" e a nota aparecia usada alem dos 120.
+  const aplicarRs = (rs, cots) => cots.map(d => { const x = rs.filter(r => r.cotacao.id === d.id)[0].resultado; return Object.assign({}, d, { itens: x.itens, chavesNfe: x.chavesNfe }); });
+  const doisPed = [cot1('A', '2026-09-01', 99.84), cot1('B', '2026-10-20', 99.84)];
+  const nota6060 = [notaL('L3', '2026-10-25', [60, 60])];
+  const rod1 = aplicarRs(N.casarCotacoesComNotas(doisPed, nota6060, {}, {}, '2026-10-26'), doisPed);
+  const perto = (v) => Math.round(v * 100) / 100;
+  eq('nota de 60 + 60 e dois pedidos de 99,84: 99,84 para um e 20,16 (parcial) para o outro — nunca mais que os 120 da nota',
+    rod1.map(c => [c.id, perto(c.itens[0].qtdNfe), !!c.itens[0].parcial, c.itens[0].notasNfe[0].linhas.map(l => l.i + ':' + perto(l.qtd))]),
+    [['A', 20.16, true, ['1:20.16']], ['B', 99.84, false, ['0:60', '1:39.84']]]);
+  const rod2 = N.casarCotacoesComNotas(rod1, nota6060, {}, {}, '2026-10-27');
+  eq('e a sincronizacao seguinte nao muda nada (nem regrava)', rod2.map(x => [x.resultado.mudou, x.resultado.usos.length]), [[false, 0], [false, 0]]);
+  eq('produto em UMA linha da nota: o registro da nota no item fica como sempre foi (sem "linhas")',
+    Object.keys(N.casarCotacaoComNotas(cot1('c1', '2026-10-01', 100), [notaL('U1', '2026-10-05', [100])], {}, {}, '2026-10-10').itens[0].notasNfe[0]).sort(),
+    ['chave', 'em', 'numero', 'qtd', 'recebida']);
+  // Pedido que vem em duas notas, a 2a chegando depois: a "ultima nota"
+  // e a ordem da lista saem certas de primeira (a mais recente na
+  // frente) e a rodada seguinte nao regrava.
+  const emDuas = [cot1('A', '2026-10-01', 100)];
+  const n1 = notaL('D1', '2026-10-05', [60]), n2 = notaL('D2', '2026-10-20', [40]);
+  const passo1 = aplicarRs(N.casarCotacoesComNotas(emDuas, [n1], {}, {}, '2026-10-06'), emDuas);
+  const res2 = N.casarCotacoesComNotas(passo1, [n1, n2], {}, {}, '2026-10-21');
+  const passo2 = aplicarRs(res2, passo1);
+  eq('2a nota de um pedido parcial: a ultima nota do item ja e a mais recente, e a lista vem da mais nova para a mais antiga',
+    [passo2[0].itens[0].chaveNfe, passo2[0].itens[0].faturadoEm, passo2[0].itens[0].notasNfe.map(n => n.chave), passo2[0].itens[0].qtdNfe, passo2[0].itens[0].parcial],
+    ['D2', '2026-10-20', ['D2', 'D1'], 100, null]);
+  eq('e a rodada seguinte nao regrava a cotacao', N.casarCotacoesComNotas(passo2, [n1, n2], {}, {}, '2026-10-22')[0].resultado.mudou, false);
+
+  // 5. Tolerancia do parcial: ate' 3% do pedido fecha como completo.
+  const tol = (qtdNota) => N.casarCotacaoComNotas(cot1('c1', '2026-10-01', 100), [notaL('T1', '2026-10-05', [qtdNota])], { T1: { noSistema: true, noSistemaEm: '2026-10-08' } }, {}, '2026-10-10').itens[0];
+  eq('99,84 m2 de um pedido de 100 (caixas fechadas): recebido, sem parcial', [tol(99.84).status, tol(99.84).parcial, tol(99.84).qtdNfe], ['recebido', null, 99.84]);
+  eq('97 de 100 ainda fecha (3%); 96 de 100 e parcial', [tol(97).parcial, tol(96).parcial, tol(96).status], [null, { faturado: 96, pedido: 100 }, 'transito']);
+  eq('veio a mais (110 para um pedido de 100): grava os 100 do pedido', [tol(110).qtdNfe, tol(110).parcial, tol(110).status], [100, null, 'recebido']);
+  eq('nota nova de um pedido ja coberto por outra nao gruda no item',
+    (r => [r.itens[0].qtdNfe, r.itens[0].notasNfe.map(n => n.chave), r.chavesNfe])(N.casarCotacaoComNotas(cot1('c1', '2026-10-01', 100),
+      [notaL('T1', '2026-10-05', [100]), notaL('T2', '2026-10-20', [100])], {}, {}, '2026-10-21')), [100, ['T1'], ['T1']]);
+
+  // 15. Desvincular UMA nota de um item que veio em duas.
+  const duasNotas = { fornecedor: 'CERAMICA X', chavesNfe: ['VELHA', 'NOVA'], itens: [{ codigo: '1', codigoRecebido: 'FX-1', produto: 'PISO A', status: 'transito', pedidoEm: '2026-05-01', quantidadeEsperada: 100,
+    chaveNfe: 'NOVA', numeroNfe: '2', qtdNfe: 70, parcial: { faturado: 70, pedido: 100 }, faturadoEm: '2026-11-03', recebidoEm: '2026-05-12', precoNfe: 10, casadoPor: 'código do fornecedor',
+    notasNfe: [{ chave: 'NOVA', numero: '2', em: '2026-11-03', qtd: 30, recebida: false }, { chave: 'VELHA', numero: '1', em: '2026-05-10', qtd: 40, recebida: true }] }] };
+  const dv = N.desvincularNota(duasNotas, 'NOVA');
+  eq('desvincular a 2a nota preserva a 1a (a antiga, fora da janela): item segue em transito com 40 de 100',
+    [dv.itens[0].status, dv.itens[0].chaveNfe, dv.itens[0].numeroNfe, dv.itens[0].qtdNfe, dv.itens[0].parcial, dv.itens[0].notasNfe.map(n => n.chave), dv.itens[0].faturadoEm, dv.itens[0].recebidoEm, dv.chavesNfe, dv.chavesNfeRecusadas],
+    ['transito', 'VELHA', '1', 40, { faturado: 40, pedido: 100 }, ['VELHA'], '2026-05-10', '2026-05-12', ['VELHA'], ['NOVA']]);
+  eq('o documento original nao e alterado pelo desvinculo', duasNotas.itens[0].notasNfe.length, 2);
+  const fechado = { itens: [Object.assign({}, duasNotas.itens[0], { status: 'recebido', qtdNfe: 100, parcial: null,
+    notasNfe: [{ chave: 'NOVA', numero: '2', em: '2026-11-03', qtd: 60, recebida: true }, { chave: 'VELHA', numero: '1', em: '2026-05-10', qtd: 40, recebida: true }] })], chavesNfe: ['VELHA', 'NOVA'] };
+  eq('item fechado com duas notas: sem uma delas volta a transito, parcial',
+    (i => [i.status, i.parcial])(N.desvincularNota(fechado, 'NOVA').itens[0]), ['transito', { faturado: 40, pedido: 100 }]);
+
+  // Casamento de antes da lista de notas (so' chaveNfe) volta a avancar.
+  const legado = cot1('c1', '2026-10-01', 100, { status: 'transito', chaveNfe: 'G1', numeroNfe: 'G1', qtdNfe: 100 });
+  eq('item casado no formato antigo (so chaveNfe) avanca para recebido quando a nota entra no ERP, mesmo com o controle de consumo',
+    (r => [r.itens[0].status, r.itens[0].notasNfe.map(n => n.qtd), r.usos])(N.casarCotacoesComNotas([Object.assign({}, legado, { chavesNfe: ['G1'] })],
+      [notaL('G1', '2026-10-05', [100])], { G1: { noSistema: true, noSistemaEm: '2026-10-08' } }, {}, '2026-10-10')[0].resultado), ['recebido', [100], []]);
+
+  // 8. Cabecalhos com sublinhado e o aviso de que a coluna veio.
+  const cabU = ['Fornecedor', 'Data_Inicial', 'Data_Final', 'Codigo', 'Nome', 'Codigo Barras', 'Estoque', 'Vendas', 'Dias_Zerado', 'Zerado_Ha'];
+  const lidoU = N.lerPlanilhaVendas([cabU, ['F', '23/09/2026', '22/12/2026', '1', 'P1', '91', 0, 910, 46, 5]]);
+  eq('cabecalho "Dias_Zerado" / "Zerado_Ha" (com sublinhado) e lido', [lidoU.itens[0].diasZerado, lidoU.itens[0].zeradoHa, lidoU.temDiasZerado], [46, 5, true]);
+  eq('temDiasZerado: true com a coluna, false sem ela',
+    [N.lerPlanilhaVendas([['Codigo', 'Nome', 'Estoque', 'Vendas', 'Dias Zerado'], ['1', 'A', 1, 1, 0]]).temDiasZerado,
+     N.lerPlanilhaVendas([['Codigo', 'Nome', 'Estoque', 'Vendas'], ['1', 'A', 1, 1]]).temDiasZerado], [true, false]);
+
+  // 18a. Ordem da aba Pedido antigo: empate mantem a ordem de entrada.
+  const emp = [{ id: 'a', carteira: { em: '2026-07-01' } }, { id: 'b', carteira: { em: '2026-05-01' } }, { id: 'c', carteira: { em: '2026-07-01' } }, { id: 'd', carteira: { em: '2026-05-01' } }];
+  eq('pedido antigo: do mais velho para o mais novo, e empate nao troca a ordem', N.ordenar(emp, 'pedidoAntigo').map(l => l.id), ['b', 'd', 'a', 'c']);
+}
+
+// ── Media por mes na tela e busca por varias palavras (30/12/2026) ──
+{
+  const r2 = (v) => Math.round(v * 100) / 100;
+  eq('dias do mes: periodo em meses redondos divide pelo numero de meses; o resto usa o mes medio',
+    [30, 60, 90, 91, 92, 45, 7].map(p => r2(N.diasDoMes(p))), [30, 30, 30, 30.33, 30.67, 30.44, 30.44]);
+  const lm = N.calcularRadar({ produtos: { a: { n: 'COM FALTA', v: 528, q: 28.4, z: 15, t: 9 }, b: { n: 'SEM FALTA', v: 528, q: 10, t: 9 } }, periodoDias: 91, hoje: '2026-12-30' });
+  eq('91 dias sem dia zerado: media por mes = venda / 3 (528 -> 176)', [r2(lm[1].mediaMes), r2(lm[1].mediaMesBruta), lm[1].corrigida], [176, 176, false]);
+  eq('15 de 91 dias zerado: media por mes corrigida (528 / 76 dias x 30,33) e a do periodo inteiro ao lado', [r2(lm[0].mediaMes), r2(lm[0].mediaMesBruta), lm[0].corrigida], [210.74, 176, true]);
+  const semCorr = N.calcularRadar({ produtos: { a: { n: 'COM FALTA', v: 528, q: 28.4, z: 15, t: 9 } }, periodoDias: 91, parametros: { corrigirFalta: false }, hoje: '2026-12-30' })[0];
+  eq('correcao desligada: a media por mes volta a ser a venda / 3', r2(semCorr.mediaMes), 176);
+  eq('a media por mes e a por dia sao a mesma conta (a sugestao nao muda)', r2(lm[0].mediaMes / N.diasDoMes(91)), r2(lm[0].mediaDia));
+  eq('Excel traz a media por mes', [N.linhasExcel([lm[0]])[0]['Média/mês'], N.linhasExcel([lm[0]])[0]['Média/mês sem correção']], [210.74, 176]);
+  const lb = [{ nome: 'PORC A BROADWAY -GRAY- AC 81X81', codigo: '33760', ean: '789', fornecedor: 'CERAMICA ALMEIDA LTDA', flags: {} },
+              { nome: 'ARGAMASSA AC3', codigo: '9', ean: '', fornecedor: 'OUTRO', flags: {} }];
+  const acha = (t) => N.filtrar(lb, { aba: 'todos', termos: [t] }).map(l => l.codigo);
+  eq('busca: fornecedor + produto no mesmo termo, em qualquer ordem', [acha('almeida broadway'), acha('broadway almeida'), acha('gray 81x81')], [['33760'], ['33760'], ['33760']]);
+  eq('busca: todas as palavras tem de bater; uma so continua valendo', [acha('almeida argamassa'), acha('broadway'), acha('33760'), acha('  ')], [[], ['33760'], ['33760'], ['33760', '9']]);
 }
 
 console.log(problemas ? '  >>> ' + problemas + ' PROBLEMA(S)' : '  >>> tudo certo');

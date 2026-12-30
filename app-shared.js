@@ -50,11 +50,26 @@
   // O escapeHtml impede quebrar o atributo, mas nao impede
   // "javascript:..." — e boa parte das URLs desta aplicacao vem de
   // texto que o Gemini leu de paginas da web, ou seja, de fora.
+  //
+  // So' endereco ABSOLUTO http(s). Endereco sem esquema nao e' resolvido
+  // contra a pagina (auditoria de 30/12/2026): "www.loja.com.br/x" virava
+  // um link para dentro do proprio app (".../www.loja.com.br/x"), que
+  // abria uma pagina de erro. O que tem cara de dominio ganha https://;
+  // caminho relativo, "//host" e qualquer outro esquema devolvem ''.
+  var TLD_COMUM = /\.(br|com|net|org|gov|edu|io|app|dev|co|me|info|biz|shop|store|online|site|blog|art|tech|ltda)$/i;
   function safeUrl(u) {
     if (!u) return '';
+    var s = String(u).trim();
+    if (!/^https?:\/\//i.test(s)) {
+      var m = s.match(/^((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(:\d+)?([\/?#].*)?$/i);
+      // dominio.tld/..., www.dominio.tld ou dominio de terminacao conhecida
+      // ("arquivo.pdf" solto nao e' site).
+      if (!m || !(m[3] || /^www\./i.test(m[1]) || TLD_COMUM.test(m[1]))) return '';
+      s = 'https://' + s;
+    }
     try {
-      var p = new URL(String(u), global.location.href);
-      return (p.protocol === 'http:' || p.protocol === 'https:') ? p.href : '';
+      var p = new URL(s);
+      return ((p.protocol === 'http:' || p.protocol === 'https:') && p.hostname) ? p.href : '';
     } catch (e) {
       return '';
     }
@@ -131,6 +146,27 @@
   // ou null. Uma UNICA virgula seguida so' de digitos e' o decimal, com
   // quantas casas vierem (planilha de fornecedor traz "0,325" e
   // "1,500"); virgula em qualquer outra posicao e' milhar e sai.
+  //
+  // O texto INTEIRO tem de ser o numero (auditoria de 30/12/2026). Antes
+  // a conversao parava no primeiro caractere estranho e o que ja' tinha
+  // sido lido valia: "89,90 m²" virava 8990 (a virgula, sem "so' digitos
+  // depois", era tratada como milhar), "1.234,56 CR" virava 1,23456,
+  // "5-3" virava 5 e "1.2.3" virava 1,2 — errado em silencio. Agora:
+  //   - depois do numero so' pode vir uma UNIDADE (letras, %, /, ², ³,
+  //     ponto final; "m2"/"m3" com o digito colado na letra), que e'
+  //     ignorada: "89,90 m²" = 89,9; "12,5%" = 12,5; "0,325kg" = 0,325;
+  //   - espaco entre grupos de tres digitos e' milhar ("1 234,56");
+  //   - qualquer outra sobra, ou separador fora do lugar, devolve null.
+  var SUFIXO_UNIDADE = /^[.,;:]?(?:[mM][23](?![0-9])|[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF%\/\u00B2\u00B3\u00BA\u00AA$.\s])*$/;
+  var ESPACO_MILHAR = /^(\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?:,\d+|\.\d{1,2})?)(?![\d.,])([\s\S]*)$/;
+  // O trecho numerico de `s` (digitos, ponto e virgula, sem sinal), ou
+  // null quando o que vem depois dele nao e' so' uma unidade.
+  function numeroSemUnidade(s) {
+    var esp = s.match(ESPACO_MILHAR);
+    if (esp) s = esp[1].replace(/[ \u00A0\u202F]/g, '') + esp[2];
+    var m = s.match(/^([\d.,]*\d)([\s\S]*)$/);
+    return (m && SUFIXO_UNIDADE.test(m[2])) ? m[1] : null;
+  }
   function parseNumeroBR(v) {
     if (v === '' || v == null) return null;
     // NaN e Infinity (celula com erro de formula, divisao por zero) nao
@@ -146,13 +182,35 @@
     else if (/^-\s*R\$/i.test(s)) { negativo = true; s = s.replace(/^-\s*/, ''); }
     s = s.replace(/^R\$\s*/i, '').trim();
     if (s === '') return null;
-    // Dois ou mais pontos e nenhuma virgula ("1.234.567") so' pode ser
-    // milhar: nao ha' numero com dois separadores decimais. A
-    // ambiguidade historica de UM ponto ("1.234" = 1,234) continua.
-    if (s.indexOf(',') === -1 && /^-?\d{1,3}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, '');
-    var umaVirgula = s.indexOf(',') !== -1 && s.indexOf(',') === s.lastIndexOf(',');
-    s = (umaVirgula && /,\d+$/.test(s)) ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
-    var n = parseFloat(s);
+    // Numero que o proprio JavaScript escreveu em notacao cientifica
+    // (String(0.0000001) = "1e-7"): vale como esta'.
+    if (/^[+-]?\d+(\.\d+)?e[+-]?\d+$/i.test(s)) {
+      var c = Number(s);
+      return isFinite(c) ? (negativo ? -c : c) : null;
+    }
+    var sinal = s.match(/^([+-])\s*/);
+    if (sinal) { if (sinal[1] === '-') negativo = true; s = s.slice(sinal[0].length); }
+    s = numeroSemUnidade(s);
+    if (s == null) return null;
+    var virgulas = s.split(',').length - 1;
+    if (virgulas === 1 && /,\d+$/.test(s)) {
+      // UMA virgula seguida so' de digitos: decimal. Antes dela, digitos
+      // corridos ou milhar com ponto ("1.234,56") — nada de "12.34,56".
+      if (!/^(\d*|\d{1,3}(\.\d{3})+),\d+$/.test(s)) return null;
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else if (virgulas >= 1) {
+      // Virgula em outra posicao so' pode ser milhar ("1,234,567",
+      // "1,234.56"): grupos de tres. "1,2,3" nao e' numero.
+      if (!/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) return null;
+      s = s.replace(/,/g, '');
+    } else if (/^\d{1,3}(\.\d{3}){2,}$/.test(s)) {
+      // Dois ou mais pontos e nenhuma virgula ("1.234.567") so' pode ser
+      // milhar: nao ha' numero com dois separadores decimais. A
+      // ambiguidade historica de UM ponto ("1.234" = 1,234) continua.
+      s = s.replace(/\./g, '');
+    }
+    if (!/^(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+    var n = Number(s);
     if (isNaN(n)) return null;
     return negativo ? -n : n;
   }
@@ -192,8 +250,11 @@
       var s = v.trim();
       var negativo = /^-/.test(s) || /^R\$\s*-/i.test(s) || /\d\s*-$/.test(s);
       var corpo = s.replace(/^-\s*/, '').replace(/^R\$\s*/i, '').replace(/^-\s*/, '').replace(/\s*-$/, '').trim();
-      if (/^\d{1,3}(\.\d{3})+$/.test(corpo)) {
-        var n = parseNumeroBR(corpo.replace(/\./g, ''));
+      // O milhar e' julgado no NUMERO, sem a unidade que vier depois:
+      // "25.000 reais" e' vinte e cinco mil, como "25.000".
+      var numero = numeroSemUnidade(corpo);
+      if (numero != null && /^\d{1,3}(\.\d{3})+$/.test(numero)) {
+        var n = parseNumeroBR(numero.replace(/\./g, ''));
         return n == null ? null : (negativo ? -n : n);
       }
     }
@@ -238,10 +299,19 @@
       if (v < 20000 || v > 80000) return null; // serial plausivel: 1954..2119
       return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
     }
+    // Dia e mes com um digito tambem ("5/11/2026"), e data que nao existe
+    // ("31/02/2026") e' null — antes saia "2026-02-31", que o resto do
+    // app tratava como data (auditoria de 30/12/2026).
     var t = String(v).trim();
-    if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
-    var m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    return m ? (m[3] + '-' + m[2] + '-' + m[1]) : null;
+    var m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return dataQueExiste(Number(m[1]), Number(m[2]), Number(m[3]));
+    m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    return m ? dataQueExiste(Number(m[3]), Number(m[2]), Number(m[1])) : null;
+  }
+  // aaaa-mm-dd se o dia existe no calendario; senao null.
+  function dataQueExiste(ano, mes, dia) {
+    if (!(mes >= 1 && mes <= 12 && dia >= 1 && dia <= new Date(ano, mes, 0).getDate())) return null;
+    return ano + '-' + String(mes).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
   }
 
   function diasEntre(a, b) {
@@ -1405,52 +1475,93 @@
   //                     ultimoPorTon } ] }, do menor R$/t para o maior.
   // porTon e' a media PONDERADA pelo peso (soma dos fretes / soma dos
   // pesos): uma carga pequena e cara nao distorce o preco da rota.
+  //
+  // Acertos de 30/12/2026:
+  // - o CT-e e' identificado como em freteDaNota (campo `cte`, ou a chave
+  //   do mapa sem o "c" da frente): gravado com o campo numa nota e sem
+  //   ele em outra, contava duas vezes;
+  // - transportadora que veio com CNPJ num CT-e e sem CNPJ em outro fica
+  //   na MESMA linha da rota (pelo nome), desde que o nome so' pertenca a
+  //   um CNPJ naquela rota — mesmo nome com CNPJ diferente segue separado;
+  // - "ultimo" e' o CT-e de emissao mais recente e, no empate, o de maior
+  //   numero (depois a chave): nao depende mais da ordem das notas.
+  // Cada linha traz tambem `ids` (os CT-e que a compoem), para a tela
+  // marcar com certeza a transportadora "desta nota".
   function rotasDeFrete(notas) {
     var vistos = Object.create(null);
-    var mapa = Object.create(null);
+    var porRota = Object.create(null);
     (notas || []).forEach(function (n) {
       var fretes = n && n.fretes;
       if (!fretes || typeof fretes !== 'object') return;
       Object.keys(fretes).forEach(function (k) {
         var f = fretes[k];
         if (!f || typeof f !== 'object') return;
-        var id = String(f.cte || k);
+        var id = String(f.cte || k.replace(/^c/, ''));
         if (vistos[id]) return;
         var rota = rotaDoFrete(f.origem, f.destino);
         var peso = toNum(f.pesoCteKg), valor = toNum(f.valorCte);
         if (!rota || !(peso > 0) || !(valor > 0)) return;
         vistos[id] = true;
-        var cnpj = String(f.cnpj || '').replace(/\D/g, '');
-        var quem = cnpj || normalizarTexto(f.transportadora);
-        var daRota = mapa[rota] || (mapa[rota] = Object.create(null));
-        var t = daRota[quem] || (daRota[quem] = {
-          nome: '', cnpj: cnpj, ctes: 0, valor: 0, pesoKg: 0, min: null, max: null, ultimaEmissao: '', ultimoPorTon: null
+        (porRota[rota] || (porRota[rota] = [])).push({
+          id: id, cnpj: String(f.cnpj || '').replace(/\D/g, ''), nome: String(f.transportadora || ''),
+          chaveNome: normalizarTexto(f.transportadora).replace(/\s+/g, ' ').trim(),
+          valor: valor, peso: peso, porTon: valor / peso * 1000,
+          emissao: String(f.emissao || ''), numero: String(f.numero == null ? '' : f.numero)
         });
-        var porTon = valor / peso * 1000;
-        var emissao = String(f.emissao || '');
-        t.ctes++;
-        t.valor += valor;
-        t.pesoKg += peso;
-        if (t.min == null || porTon < t.min) t.min = porTon;
-        if (t.max == null || porTon > t.max) t.max = porTon;
-        if (!t.nome || emissao >= t.ultimaEmissao) {
-          t.nome = String(f.transportadora || '') || t.nome;
-          t.ultimaEmissao = emissao;
-          t.ultimoPorTon = porTon;
-        }
       });
     });
+    // a > b: emissao, depois numero do CT-e (como numero), depois a chave.
+    var maisRecente = function (a, b) {
+      if (a.emissao !== b.emissao) return a.emissao > b.emissao;
+      var na = Number(a.numero), nb = Number(b.numero);
+      if (a.numero !== b.numero) return (isFinite(na) && isFinite(nb) && na !== nb) ? na > nb : a.numero > b.numero;
+      return a.id > b.id;
+    };
     var saida = {};
-    Object.keys(mapa).forEach(function (rota) {
-      saida[rota] = Object.keys(mapa[rota]).map(function (q) {
-        var t = mapa[rota][q];
+    Object.keys(porRota).forEach(function (rota) {
+      // Sempre na mesma ordem: nem as somas dependem da ordem das notas.
+      var lista = porRota[rota].sort(function (a, b) { return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0); });
+      // De quem e' cada nome nesta rota: { nome: { cnpj: true } }.
+      var cnpjsDoNome = Object.create(null);
+      lista.forEach(function (c) {
+        if (c.cnpj && c.chaveNome) (cnpjsDoNome[c.chaveNome] || (cnpjsDoNome[c.chaveNome] = Object.create(null)))[c.cnpj] = true;
+      });
+      var grupos = Object.create(null);
+      lista.forEach(function (c) {
+        var quem = c.cnpj;
+        if (!quem) {
+          var donos = Object.keys(cnpjsDoNome[c.chaveNome] || {});
+          quem = donos.length === 1 ? donos[0] : 'nome:' + c.chaveNome;
+        }
+        var t = grupos[quem] || (grupos[quem] = { cnpj: c.cnpj ? c.cnpj : (quem.indexOf('nome:') === 0 ? '' : quem),
+          ctes: 0, valor: 0, pesoKg: 0, min: null, max: null, ultimo: null, ids: [] });
+        t.ctes++;
+        t.valor += c.valor;
+        t.pesoKg += c.peso;
+        t.ids.push(c.id);
+        if (t.min == null || c.porTon < t.min) t.min = c.porTon;
+        if (t.max == null || c.porTon > t.max) t.max = c.porTon;
+        if (!t.ultimo || maisRecente(c, t.ultimo)) t.ultimo = c;
+      });
+      saida[rota] = Object.keys(grupos).map(function (q) {
+        var t = grupos[q];
+        // O nome e' o do CT-e mais recente que tem nome.
+        var comNome = lista.filter(function (c) { return t.ids.indexOf(c.id) !== -1 && c.nome; })
+          .reduce(function (m, c) { return (!m || maisRecente(c, m)) ? c : m; }, null);
         return {
-          nome: t.nome, cnpj: t.cnpj, ctes: t.ctes, porTon: t.valor / t.pesoKg * 1000,
-          min: t.min, max: t.max, ultimaEmissao: t.ultimaEmissao, ultimoPorTon: t.ultimoPorTon
+          nome: comNome ? comNome.nome : '', cnpj: t.cnpj, ctes: t.ctes, porTon: t.valor / t.pesoKg * 1000,
+          min: t.min, max: t.max, ultimaEmissao: t.ultimo.emissao, ultimoPorTon: t.ultimo.porTon, ids: t.ids.slice().sort()
         };
-      }).sort(function (a, b) { return a.porTon - b.porTon || a.nome.localeCompare(b.nome); });
+      }).sort(function (a, b) { return a.porTon - b.porTon || a.nome.localeCompare(b.nome) || a.cnpj.localeCompare(b.cnpj); });
     });
     return saida;
+  }
+
+  // "M2", "M²", "m2." e "M 2" -> "M2": a unidade sem acento, expoente
+  // nem pontuacao, so' para COMPARAR (30/12/2026: "M2" e "M²" na mesma
+  // nota eram unidades diferentes e a linha "por unidade" sumia).
+  function unidadeNormalizada(u) {
+    return String(u == null ? '' : u).replace(/\u00B2/g, '2').replace(/\u00B3/g, '3').toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
 
   // Peso e frete POR UNIDADE do produto (kg/m² e R$ de frete por m²).
@@ -1462,10 +1573,13 @@
   function fretePorUnidade(nota, itens, valorNota) {
     var f = freteDaNota(nota, valorNota);
     if (!f || !itens || !itens.length) return null;
-    var un = null, qtd = 0, produtos = Object.create(null), misturado = false;
+    var un = null, chaveUn = null, qtd = 0, produtos = Object.create(null), misturado = false;
     itens.forEach(function (it) {
       var u = String((it && it.un) || '').trim().toUpperCase();
-      if (un === null) un = u; else if (u !== un) misturado = true;
+      // "M2", "M²", "m2." e "M 2" sao a mesma unidade: a comparacao e'
+      // pela forma sem pontuacao; o que se mostra e' a primeira grafia.
+      var cu = unidadeNormalizada(u);
+      if (un === null) { un = u; chaveUn = cu; } else if (cu !== chaveUn) misturado = true;
       qtd += toNum(it && it.qtd);
       produtos[String((it && it.codigo) || (it && it.descricao) || '')] = true;
     });
@@ -1542,7 +1656,9 @@
         (c.emissao ? ' · ' + fmtData(c.emissao) : '') +
         (c.rota ? ' · ' + escapeHtml(c.rota) : '') +
         (f.ctes.length > 1 ? ' · ' + brl(c.valor) : '') +
-        (c.notas > 1 ? ' · parte desta nota no CT-e de ' + brl(c.valorCte) + ', rateado ' +
+        // Sem o valor do CT-e inteiro gravado, a frase nao cita valor
+        // (antes saia "no CT-e de R$ 0,00").
+        (c.notas > 1 ? ' · parte desta nota ' + (c.valorCte > 0 ? 'no CT-e de ' + brl(c.valorCte) + ', ' : 'no CT-e, ') + 'rateado ' +
           (c.rateio === 'peso' ? 'por peso ' : (c.rateio === 'valor' ? 'pelo valor ' : '')) + 'entre ' + c.notas + ' notas' : '') +
         (c.porTon != null ? ' · <strong>' + brl(c.porTon) + '/t</strong> (' + num(c.pesoCteKg, 0) + ' kg' +
           (c.notas > 1 && c.pesoKg > 0 ? ', ' + num(c.pesoKg, 0) + ' kg desta nota' : '') + ')' : '');
@@ -1564,15 +1680,21 @@
       var lista = c.rota && o.rotas && o.rotas[c.rota];
       if (!lista || !lista.length || rotasVistas[c.rota]) return;
       rotasVistas[c.rota] = true;
-      var daNota = {};
-      f.ctes.forEach(function (x) { if (x.rota === c.rota) daNota[x.cnpj || normalizarTexto(x.transportadora)] = true; });
+      var daNota = {}, ctesDaNota = {};
+      f.ctes.forEach(function (x) {
+        if (x.rota !== c.rota) return;
+        daNota[x.cnpj || normalizarTexto(x.transportadora)] = true;
+        ctesDaNota[x.cte] = true;
+      });
       html += '<details class="frete-rotas" style="margin-top:6px;"><summary style="cursor:pointer;">' +
         'Transportadoras na rota ' + escapeHtml(c.rota) + ' (' + lista.length + ')</summary>' +
         '<div class="tabela-rolavel"><table class="quote-table" style="margin-top:6px; min-width:560px;"><thead><tr>' +
         '<th scope="col">Transportadora</th><th scope="col">R$/t médio</th><th scope="col">Menor – maior</th>' +
         '<th scope="col">CT-e</th><th scope="col">Último</th></tr></thead><tbody>';
       lista.forEach(function (t) {
-        var desta = !!daNota[t.cnpj || normalizarTexto(t.nome)];
+        // Pelo proprio CT-e (t.ids) quando a linha o traz — e' o que acha a
+        // transportadora que veio sem CNPJ e foi juntada a' linha do CNPJ.
+        var desta = !!daNota[t.cnpj || normalizarTexto(t.nome)] || (t.ids || []).some(function (id) { return ctesDaNota[id]; });
         html += '<tr' + (desta ? ' style="font-weight:700;"' : '') + '>' +
           '<td>' + escapeHtml(t.nome || '-') + (desta ? ' ◀ desta nota' : '') + '</td>' +
           '<td>' + brl(t.porTon) + '</td>' +

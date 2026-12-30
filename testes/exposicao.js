@@ -110,5 +110,60 @@ eq('contagem por expositor', X.contagem(docs), { E16: 2, F3: 2, E2: 0 });
   eq('svg fora da edicao: sem puxador', X.svgMapa({}).includes('data-puxador'), false);
 }
 
+// ── Puxador de tamanho em peca GIRADA (auditoria de 30/12/2026) ──
+// A peca gira em torno do centro; mudar so' w/h deslocava o centro e o
+// canto oposto andava. Agora o canto de cima/esquerda fica parado e o
+// puxador (baixo/direita) anda exatamente o que o dedo andou.
+{
+  const perto = (a, b) => Math.abs(a.x - b.x) < 0.011 && Math.abs(a.y - b.y) < 0.011;
+  const mais = (p, d) => ({ x: p.x + d.dx, y: p.y + d.dy });
+  // Sem giro: identico ao ajustarPeca de sempre (x/y nao mudam, grade de 0,5).
+  eq('redimensionar sem giro = ajustar com dw/dh (nada muda para peca reta)',
+    X.redimensionarPeca({ pecas: {} }, 'E16#0', { dx: 1.3, dy: -2.2 }),
+    X.ajustarPeca({ pecas: {} }, 'E16#0', { dw: 1.3, dh: -2.2 }));
+  // 90 graus: puxar o puxador 2 para a esquerda aumenta a ALTURA da peca.
+  const g90 = X.ajustarPeca({ pecas: {} }, 'E16#0', { drot: 90 });
+  const antes90 = X.cantosDaPeca(X.pecaAtual(g90, 'E16#0'));
+  const r90 = X.redimensionarPeca(g90, 'E16#0', { dx: -2, dy: 0 });
+  const p90 = X.pecaAtual(r90, 'E16#0');
+  const depois90 = X.cantosDaPeca(p90);
+  eq('girada 90: o arrasto vira tamanho nos eixos da peca (largura igual, altura +2)', [p90.w, p90.h, p90.rot], [3, 16, 90]);
+  eq('girada 90: o canto oposto NAO anda e o puxador anda o que o dedo andou',
+    [perto(depois90.fixo, antes90.fixo), perto(depois90.puxador, mais(antes90.puxador, { dx: -2, dy: 0 }))], [true, true]);
+  // Do jeito antigo (so' dw/dh) o canto oposto saia do lugar — e' o defeito que este teste trava.
+  const velho = X.cantosDaPeca(X.pecaAtual(X.ajustarPeca(g90, 'E16#0', { dh: 2 }), 'E16#0'));
+  eq('(o jeito antigo, so w/h, deslocava o canto oposto)', perto(velho.fixo, antes90.fixo), false);
+  // 45 graus: arrasto ao longo do eixo da largura (multiplo da grade para nao depender do arredondamento).
+  const g45 = X.ajustarPeca({ pecas: { 'E16#0': { x: 40, y: 60, w: 6, h: 4, rot: 0 } } }, 'E16#0', { drot: 45 });
+  const antes45 = X.cantosDaPeca(X.pecaAtual(g45, 'E16#0'));
+  const passo = { dx: 2 * Math.SQRT1_2, dy: 2 * Math.SQRT1_2 }; // 2 unidades na direcao da largura girada
+  const p45 = X.pecaAtual(X.redimensionarPeca(g45, 'E16#0', passo), 'E16#0');
+  const depois45 = X.cantosDaPeca(p45);
+  eq('girada 45: largura +2, altura igual, canto oposto parado, puxador com o dedo',
+    [p45.w, p45.h, perto(depois45.fixo, antes45.fixo), perto(depois45.puxador, mais(antes45.puxador, passo))], [8, 4, true, true]);
+  // Encolher alem do minimo: para no lado minimo, e o canto continua parado.
+  const pMin = X.pecaAtual(X.redimensionarPeca(g90, 'E16#0', { dx: 50, dy: -50 }), 'E16#0');
+  eq('girada: lado minimo respeitado e o canto oposto continua parado',
+    [pMin.w, pMin.h, perto(X.cantosDaPeca(pMin).fixo, antes90.fixo)], [1.5, 1.5, true]);
+  eq('redimensionar peca desconhecida nao muda nada', X.redimensionarPeca(g90, 'Z9#0', { dx: 1 }), g90);
+}
+
+// ── Mapa editado por dois aparelhos (auditoria de 30/12/2026) ──
+// A gravacao do mapa confere a "marca" do documento no servidor com a
+// que o aparelho conhece: diferente = outro aparelho gravou, nao grava.
+{
+  const ts = (ms) => ({ toMillis: () => ms });
+  eq('marca do mapa: documento que nao existe, antigo (pela hora) e novo (pela versao)',
+    [X.marcaDoMapa(null), X.marcaDoMapa({ pecas: {}, atualizadoEm: ts(1700000000123) }), X.marcaDoMapa({ pecas: {}, versao: 4, atualizadoEm: ts(5) }),
+     X.marcaDoMapa({ atualizadoEm: { seconds: 1700000000, nanoseconds: 123000000 } }), X.marcaDoMapa({})],
+    ['novo', 't1700000000123', 'v4', 't1700000000123', 't0']);
+  eq('marca do mapa: outro aparelho gravou (versao andou) -> muda; mesmo documento -> igual',
+    [X.marcaDoMapa({ versao: 4 }) !== X.marcaDoMapa({ versao: 5 }), X.marcaDoMapa({ versao: 4, pecas: { a: 1 } }) === X.marcaDoMapa({ versao: 4 })], [true, true]);
+  eq('marca do mapa: aparelho com o app ANTIGO regravou sem versao -> tambem muda (cai na hora)',
+    X.marcaDoMapa({ versao: 4 }) !== X.marcaDoMapa({ pecas: {}, atualizadoEm: ts(1700000009999) }), true);
+  eq('versao do mapa: ausente, invalida ou zero = 0; a proxima gravacao e +1',
+    [X.versaoDoMapa(null), X.versaoDoMapa({}), X.versaoDoMapa({ versao: 'x' }), X.versaoDoMapa({ versao: 7 }) + 1], [0, 0, 0, 8]);
+}
+
 console.log(problemas ? '  >>> ' + problemas + ' PROBLEMA(S)' : '  >>> tudo certo');
 process.exitCode = problemas ? 1 : 0;

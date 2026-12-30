@@ -293,8 +293,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" integrity="sha384-I1LYojsZ5RM1cOda44Z2h42Qa6YfsQ1XkXxREnhp4ueYBR/4d1pG1K+NZM537Vsj" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" integrity="sha384-Ke0FJhH7LyRqDxZ0wt+/OXV38yfQVu7g9VPEEGjYmB4RVOY/ta04uecRhsMwT7V3" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
-<script src="app-shared.js?v=34"></script>
-<script src="assistencias-nucleo.js?v=8"></script>
+<script src="app-shared.js?v=35"></script>
+<script src="assistencias-nucleo.js?v=9"></script>
 <script>
 (() => {
   'use strict';
@@ -317,6 +317,12 @@
   let fotosForaAceito = true; // as regras no ar aceitam assistenciasFotos? (descoberto na 1a gravacao)
   let fichaToken = 0;         // invalida uploads em andamento quando outra ficha abre
   let fichaAbertaJson = null; // foto do documento no momento em que a ficha abriu (detector de conflito)
+  // "Sair sem salvar?": retrato do formulario como ele abriu. null = nao
+  // ha' ficha/avaria aberta com algo a perder (nunca abriu, salvou,
+  // excluiu ou o usuario ja' confirmou a saida).
+  let fichaRetrato = null;
+  let avariaRetrato = null;
+  let anexosMexidos = false;  // adicionou ou tirou foto/termo desde que a ficha abriu
   let filtroStatus = '';
 
   const setStatus = (t) => { $('asstConexao').textContent = t; };
@@ -325,7 +331,10 @@
   const router = App.criarRouter({
     views: { Lista: 'viewListaAsst', Ficha: 'viewFichaAsst', Avaria: 'viewAvariaAsst' },
     padrao: 'Lista',
-    naoRestauraveis: ['Ficha', 'Avaria'] // dependem do item aberto; F5 volta para a lista
+    naoRestauraveis: ['Ficha', 'Avaria'], // dependem do item aberto; F5 volta para a lista
+    // Chegar na lista com ficha mexida e nao salva so' acontece pelo
+    // Voltar do celular/navegador (os botoes da tela perguntam antes).
+    aoEntrar: { Lista: () => oferecerVoltarParaAFicha() }
   });
 
   // ─── Selects e chips a partir do núcleo (um lugar só) ───
@@ -548,8 +557,61 @@
     mostrarItensNovos();
     $('afMsg').textContent = '';
     renderFotos();
+    anexosMexidos = false;
+    avariaRetrato = null;
+    fichaRetrato = retratoDaFicha();
     router.ir('Ficha', { forcar: true });
     window.scrollTo(0, 0);
+  }
+
+  // ─── Sair sem salvar ───
+  // O que o usuario digitou, do jeito que esta' nos campos. Comparado
+  // com o retrato da abertura diz se ha' algo a perder. Os anexos nao
+  // entram aqui (chegam sozinhos depois de a ficha abrir): para eles
+  // vale a marca anexosMexidos.
+  function retratoDaFicha(){
+    return JSON.stringify([
+      CAMPOS_TEXTO.map(([elId]) => $(elId).value), CAMPOS_NUMERO.map(([elId]) => $(elId).value),
+      $('afDataAbertura').value, $('afDataResolucao').value,
+      $('afCausa').value, $('afStatus').value, $('afTipoSolucao').value,
+      lerItens('afItens'), lerItens('afItensNovos')
+    ]);
+  }
+  function retratoDaAvaria(){
+    return JSON.stringify([$('avData').value, $('avMotivo').value, $('avValor').value,
+      $('avResponsavel').value, $('avObs').value, lerItens('avItens')]);
+  }
+  const fichaMexida = () => fichaRetrato !== null &&
+    (anexosMexidos || recebendoImagens || retratoDaFicha() !== fichaRetrato);
+  const avariaMexida = () => avariaRetrato !== null && retratoDaAvaria() !== avariaRetrato;
+  // Saida decidida (salvou, excluiu ou confirmou): nada mais a perguntar.
+  function esquecerRetratos(){ fichaRetrato = null; avariaRetrato = null; anexosMexidos = false; }
+  const confirmarSaida = (oQue) => App.confirmar({
+    titulo: 'Sair sem salvar?',
+    mensagem: 'O que foi preenchido nesta ' + oQue + ' ainda não foi salvo e será perdido.',
+    confirmar: 'Sair sem salvar', cancelar: 'Continuar editando', perigo: true
+  });
+  // Voltar do celular: a tela ja' trocou para a lista, mas o formulario
+  // continua inteiro por baixo (campos e fotos) — da' para voltar a ele.
+  let oferecendoVolta = false;
+  async function oferecerVoltarParaAFicha(){
+    if(oferecendoVolta) return;
+    const tela = fichaMexida() ? 'Ficha' : avariaMexida() ? 'Avaria' : null;
+    if(!tela){ esquecerRetratos(); return; }
+    oferecendoVolta = true;
+    try{
+      const token = fichaToken;
+      const descartar = await confirmarSaida(tela === 'Ficha' ? 'ficha' : 'avaria');
+      if(fichaToken !== token || router.atual() !== 'Lista') return; // abriu outra coisa enquanto o aviso estava na tela
+      if(descartar){
+        if(tela === 'Ficha') fichaToken++;
+        esquecerRetratos();
+      } else {
+        router.ir(tela, { forcar: true });
+      }
+    }finally{
+      oferecendoVolta = false;
+    }
   }
 
   // Le os anexos da ficha aberta e junta com o que por acaso ainda
@@ -559,6 +621,15 @@
     renderFotos();
     return App.comAuth(() => db.collection('assistenciasFotos').doc(id).get()).then((doc) => {
       if(fichaToken !== token) return;
+      // Sem rede o Firestore devolve a copia guardada neste aparelho, que
+      // pode estar atras do que outro gerente gravou. Ficha "pronta" com
+      // ela regravaria os anexos por cima dos dele: vale como leitura que
+      // falhou (salvar nao mexe nas fotos; "Adicionar fotos" tenta de novo).
+      if(!N.leituraDeAnexosConfiavel(doc.metadata)){
+        fotosErro = 'sem conexão com o servidor';
+        renderFotos();
+        return;
+      }
       const u = N.unirAnexos(doc.exists ? doc.data().fotos : [], N.juntarFotos(fotosAtuais, termoAtuais, outrosAnexos));
       fotosAtuais = u.problema;
       termoAtuais = u.termo;
@@ -577,7 +648,18 @@
   $('asstNovaBtn').addEventListener('click', () => abrirFicha(null));
   // Sair da ficha invalida o que ainda estiver chegando para ela (foto em
   // compressao, anexos em leitura): nao podem cair na proxima que abrir.
-  $('asstVoltarBtn').addEventListener('click', () => { fichaToken++; router.ir('Lista'); });
+  // Ficha mexida (campo ou foto) pede confirmacao antes: um toque em
+  // "← Lista" descartava tudo calado (auditoria de 30/12/2026).
+  $('asstVoltarBtn').addEventListener('click', async () => {
+    const token = fichaToken;
+    if(fichaMexida()){
+      if(!(await confirmarSaida('ficha'))) return;
+      if(fichaToken !== token) return; // outra ficha abriu com o aviso na tela
+    }
+    esquecerRetratos();
+    fichaToken++;
+    router.ir('Lista');
+  });
 
   // ─── Excluir (ficha ou avaria lancada por engano) ───
   // Apaga o documento e os anexos dele. Sem as regras novas publicadas
@@ -603,6 +685,7 @@
         return App.comAuth(() => ref.delete());
       });
       App.toast(rotulo.charAt(0).toUpperCase() + rotulo.slice(1) + ' excluída.', 'ok');
+      esquecerRetratos();
       router.ir('Lista');
     }catch(e){
       App.toastErro('Erro ao excluir', e);
@@ -627,11 +710,18 @@
     $('avResponsavel').value = (a && a.responsavel) || '';
     $('avObs').value = (a && a.obs) || '';
     $('avMsg').textContent = '';
+    fichaRetrato = null;
+    anexosMexidos = false;
+    avariaRetrato = retratoDaAvaria();
     router.ir('Avaria', { forcar: true });
     window.scrollTo(0, 0);
   }
   $('asstAvariaBtn').addEventListener('click', () => abrirAvaria(null));
-  $('avVoltarBtn').addEventListener('click', () => router.ir('Lista'));
+  $('avVoltarBtn').addEventListener('click', async () => {
+    if(avariaMexida() && !(await confirmarSaida('avaria'))) return;
+    esquecerRetratos();
+    router.ir('Lista');
+  });
 
   async function salvarAvaria(){
     const btn = $('avSalvarBtn');
@@ -672,6 +762,7 @@
       filtroStatus = 'avaria';
       $('asstChips').querySelectorAll('.chip-filtro').forEach(c =>
         c.setAttribute('aria-pressed', c.dataset.st === 'avaria' ? 'true' : 'false'));
+      esquecerRetratos();
       router.ir('Lista');
       renderLista();
     }catch(e){
@@ -787,6 +878,7 @@
             break;
           }
           (tipo === 'termo' ? termoAtuais : fotosAtuais).push(dataUrl);
+          anexosMexidos = true;
         }catch(e){ App.toastErro(rotulo + ' ignorada', e); }
       }
       if(fichaToken === meuToken) renderFotos();
@@ -815,10 +907,12 @@
 
   App.delegar($('afFotosPreview'), 'click', '[data-tirar]', (b) => {
     fotosAtuais.splice(Number(b.dataset.tirar), 1);
+    anexosMexidos = true;
     renderFotos();
   });
   App.delegar($('afTermoPreview'), 'click', '[data-tirar-termo]', (b) => {
     termoAtuais.splice(Number(b.dataset.tirarTermo), 1);
+    anexosMexidos = true;
     renderFotos();
   });
 
@@ -930,21 +1024,45 @@
       });
       const gravarFora = () => App.comAuth(() => {
         const FV = firebase.firestore.FieldValue;
-        const batch = db.batch();
         const refFotos = db.collection('assistenciasFotos').doc(ref.id);
-        if(anexos.length) batch.set(refFotos, { fotos: anexos, atualizadoEm: FV.serverTimestamp() });
-        else batch.delete(refFotos);
-        batch.set(ref, Object.assign({}, dados, {
-          // Sem anexo nenhum a marca cai: com ela ligada, toda abertura
-          // mostrava "Carregando as fotos..." e consultava um documento
-          // que nao existe (auditoria externa de 11/11/2026).
-          fotos: FV.delete(), fotosFora: anexos.length > 0,
-          fotosQtd: fotosAtuais.length, termoQtd: termoAtuais.length,
-          // muda a cada gravação de anexos: é o que faz o detector de
-          // conflito acima enxergar foto trocada por outra pessoa
-          fotosVersao: FV.increment(1)
-        }), { merge: true });
-        return batch.commit();
+        // `w` é um lote ou uma transação: os dois têm set() e delete().
+        const escrever = (w) => {
+          if(anexos.length) w.set(refFotos, { fotos: anexos, atualizadoEm: FV.serverTimestamp() });
+          else w.delete(refFotos);
+          w.set(ref, Object.assign({}, dados, {
+            // Sem anexo nenhum a marca cai: com ela ligada, toda abertura
+            // mostrava "Carregando as fotos..." e consultava um documento
+            // que nao existe (auditoria externa de 11/11/2026).
+            fotos: FV.delete(), fotosFora: anexos.length > 0,
+            fotosQtd: fotosAtuais.length, termoQtd: termoAtuais.length,
+            // muda a cada gravação de anexos: é o que faz o detector de
+            // conflito acima (e a transação abaixo) enxergar foto trocada
+            // por outra pessoa
+            fotosVersao: FV.increment(1)
+          }), { merge: true });
+        };
+        // Ficha nova: ninguém mais conhece o id — lote simples.
+        if(!editandoId){
+          const batch = db.batch();
+          escrever(batch);
+          return batch.commit();
+        }
+        // Ficha que já existe: os anexos são regravados INTEIROS, então a
+        // gravação confere, no servidor e na mesma transação, se eles
+        // ainda são os que esta tela conhece. O detector de conflito lá
+        // em cima olha a lista deste aparelho, que pode estar atrasada
+        // (rede ruim): sem isto, as fotos que outro gerente acabou de
+        // anexar sumiam caladas (auditoria de 30/12/2026). Transação só
+        // roda com internet — sem rede, o salvar avisa em vez de enfileirar.
+        return db.runTransaction((tx) => tx.get(ref).then((snap) => {
+          if(N.anexosMudaramNoServidor(aberta || null, snap.exists ? snap.data() : null)){
+            const erro = new Error('As fotos desta assistência foram alteradas (ou ela foi excluída) por outra pessoa. ' +
+              'Nada foi gravado. Aguarde alguns segundos e toque em Salvar de novo — ou reabra a ficha para ver a versão dela.');
+            erro.conflitoDeAnexos = true;
+            throw erro;
+          }
+          escrever(tx);
+        }));
       });
       // Dentro: anexos ainda não carregados (não se mexe neles), ficha
       // sem anexo nenhum, ou regras novas ainda não publicadas.
@@ -962,12 +1080,23 @@
       }
       App.toast('Assistência #' + seq + ' salva.', 'ok');
       $('afMsg').textContent = '';
+      esquecerRetratos();
       router.ir('Lista');
     }catch(e){
       console.error(e);
-      $('afMsg').textContent = 'Erro ao salvar: ' + App.erroDe(e) +
-        ' — as regras da coleção "assistencias" já foram publicadas no Console?';
-      App.toastErro('Erro ao salvar', e);
+      if(e && e.conflitoDeAnexos){
+        // A ficha continua aberta, com tudo o que foi digitado e anexado.
+        $('afMsg').textContent = e.message;
+        App.toastErro('Não salvei', e);
+      } else if(e && (e.code === 'unavailable' || e.code === 'firestore/unavailable')){
+        $('afMsg').textContent = 'Sem conexão com o servidor: ficha com fotos só é gravada com internet. ' +
+          'Nada foi perdido — deixe a ficha aberta e toque em Salvar quando a rede voltar.';
+        App.toastErro('Sem conexão', 'a ficha não foi salva — tente de novo quando a rede voltar.');
+      } else {
+        $('afMsg').textContent = 'Erro ao salvar: ' + App.erroDe(e) +
+          ' — as regras da coleção "assistencias" já foram publicadas no Console?';
+        App.toastErro('Erro ao salvar', e);
+      }
     }finally{
       btn.disabled = false;
     }
