@@ -2794,9 +2794,168 @@
   }
 
   /* ============================================================
+     Situacao das coletas automaticas (Apps Script)
+     ============================================================ */
+  // O rodarColetas do Apps Script (a cada 30 min, de segunda a sabado,
+  // das 7h as 19h de Pernambuco) grava em config/coletasStatus:
+  //   { rodouEm: ms,
+  //     etapas: { radar | entradas | notas | nfse | frete:
+  //       { nome, nivel: 'ok'|'aviso'|'erro', texto, em: ms, desde: ms } } }
+  // Ate' 30/12/2026 os avisos dele (credencial do Espiao recusada,
+  // computador da loja desligado, relatorio do Radar que nao chegou)
+  // ficavam so' no registro do Google, que ninguem abre: as notas
+  // paravam de chegar e a tela nao dizia nada.
+  var COLETAS = {
+    horaIni: 7, horaFim: 19,    // janela em que o acionador trabalha (hora de Pernambuco)
+    fusoMs: 3 * 3600000,        // UTC-3, sem horario de verao (igual ao script)
+    paradaMin: 100,             // minutos de janela sem rodar = 3 execucoes perdidas
+    avisoPersisteMin: 60,       // aviso de nota/frete so' aparece se durar isto
+    etapaVelhaMin: 240          // situacao de etapa que nao roda ha' isto nao e' mais noticia
+  };
+  var ETAPAS_COLETA = [
+    ['radar', 'Radar (vendas e estoque do dia)'],
+    ['entradas', 'Entradas lançadas no Shop9'],
+    ['notas', 'Notas de fornecedor (Espião)'],
+    ['nfse', 'Notas de serviço (Espião)'],
+    ['frete', 'Frete das notas (CT-e)'],
+    ['historico', 'Histórico de preço e venda']
+  ];
+  // Estas duas ja' esperam antes de avisar (o Radar so' reclama depois das
+  // 9h; as entradas, com o arquivo parado ha' mais de 26 h): aparecem na hora.
+  var COLETAS_SEM_ESPERA = { radar: true, entradas: true };
+
+  // Minutos da JANELA de trabalho (seg a sab, 7h-19h) entre dois instantes.
+  // Sabado 18h30 -> segunda 7h20 sao 50 minutos, nao 37 horas: e' assim que
+  // a segunda de manha nao acusa "parada" antes da primeira execucao do dia.
+  function minutosDeColeta(deMs, ateMs) {
+    if (!(ateMs > deMs)) return 0;
+    var ini = deMs - COLETAS.fusoMs, fim = ateMs - COLETAS.fusoMs; // relogio de Pernambuco "em UTC"
+    var d = new Date(ini);
+    var dia = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    var total = 0;
+    for (var n = 0; dia <= fim && n < 45; dia += 86400000, n++) {
+      if (new Date(dia).getUTCDay() === 0) continue; // domingo nao roda
+      var a = Math.max(ini, dia + COLETAS.horaIni * 3600000), b = Math.min(fim, dia + COLETAS.horaFim * 3600000);
+      if (b > a) total += (b - a) / 60000;
+    }
+    return total;
+  }
+
+  // "30/12 às 14:30", na hora de Pernambuco.
+  function quandoColeta(ms) {
+    var d = new Date(Number(ms) - COLETAS.fusoMs);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1) + ' às ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+  }
+
+  // Puro. status = o documento config/coletasStatus (ou null).
+  // Devolve [{ id, nivel: 'erro'|'aviso', titulo, detalhe }] — vazio quando
+  // esta' tudo bem ou quando o script ainda nao grava a situacao.
+  function avisosDasColetas(status, agoraMs) {
+    var s = status || {};
+    var rodou = Number(s.rodouEm) || 0;
+    if (!rodou) return [];
+    var agora = Number(agoraMs) || Date.now();
+    if (minutosDeColeta(rodou, agora) > COLETAS.paradaMin) {
+      // Parada: a situacao de cada etapa e' de antes da parada, nao vale mais.
+      return [{
+        id: 'parada', nivel: 'erro',
+        titulo: 'A coleta automática está parada desde ' + quandoColeta(rodou) + '.',
+        detalhe: 'Notas novas, entradas no sistema, frete e o estoque do Radar não estão chegando ao app. ' +
+          'No Apps Script (projeto Exportar NFe), a tela Execuções mostra o motivo.'
+      }];
+    }
+    var etapas = (s.etapas && typeof s.etapas === 'object') ? s.etapas : {};
+    var lista = [];
+    ETAPAS_COLETA.forEach(function (par) {
+      var id = par[0], e = etapas[id];
+      if (!e || (e.nivel !== 'erro' && e.nivel !== 'aviso')) return;
+      var em = Number(e.em) || rodou, desde = Number(e.desde) || em;
+      if (minutosDeColeta(em, agora) > COLETAS.etapaVelhaMin) return;
+      if (e.nivel === 'aviso' && !COLETAS_SEM_ESPERA[id] && (em - desde) < COLETAS.avisoPersisteMin * 60000) return;
+      lista.push({
+        id: id, nivel: e.nivel,
+        titulo: par[1] + ': ' + (e.nivel === 'erro' ? 'com erro' : 'com aviso') + ' desde ' + quandoColeta(desde) + '.',
+        detalhe: String(e.texto || '')
+      });
+    });
+    return lista;
+  }
+
+  // Faixa no topo da pagina. "Ocultar por hoje" vale para ESTE conjunto de
+  // avisos, neste navegador, ate' o dia virar: problema novo aparece de novo.
+  function mostrarAvisosColetas(lista) {
+    var CHAVE = 'coletasAvisoOculto';
+    var antigo = $('coletasAviso');
+    if (antigo && antigo.parentNode) antigo.parentNode.removeChild(antigo);
+    if (!lista || !lista.length) return null;
+    var assinatura = hojeISO() + '|' + lista.map(function (a) { return a.id + ':' + a.nivel; }).join(',');
+    try { if (global.localStorage && global.localStorage.getItem(CHAVE) === assinatura) return null; } catch (e) { /* sem armazenamento: mostra */ }
+    var grave = lista.some(function (a) { return a.nivel === 'erro'; });
+    var faixa = document.createElement('div');
+    faixa.id = 'coletasAviso';
+    faixa.setAttribute('role', 'alert');
+    faixa.style.cssText = 'padding:10px 16px;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;' +
+      (grave ? 'background:#fef2f2;border-bottom:3px solid #b91c1c;color:#7f1d1d;' : 'background:#fff7ed;border-bottom:3px solid #c2410c;color:#7c2d12;');
+    lista.forEach(function (a) {
+      var linha = document.createElement('div');
+      linha.style.cssText = 'margin:2px 0;';
+      var t = document.createElement('strong');
+      t.textContent = (a.nivel === 'erro' ? '⛔ ' : '⚠ ') + a.titulo;
+      linha.appendChild(t);
+      if (a.detalhe) {
+        var det = document.createElement('details');
+        det.style.cssText = 'display:inline-block;margin-left:8px;vertical-align:top;max-width:100%;';
+        var su = document.createElement('summary');
+        su.textContent = 'detalhe';
+        su.style.cssText = 'cursor:pointer;';
+        var tx = document.createElement('div');
+        tx.textContent = a.detalhe;
+        tx.style.cssText = 'font-size:12.5px;margin-top:4px;word-break:break-word;';
+        det.appendChild(su); det.appendChild(tx);
+        linha.appendChild(det);
+      }
+      faixa.appendChild(linha);
+    });
+    var ocultar = document.createElement('button');
+    ocultar.type = 'button';
+    ocultar.textContent = 'Ocultar por hoje';
+    ocultar.style.cssText = 'margin-top:6px;padding:3px 10px;border:1px solid currentColor;border-radius:4px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:12.5px;';
+    ocultar.addEventListener('click', function () {
+      try { if (global.localStorage) global.localStorage.setItem(CHAVE, assinatura); } catch (e) { /* so' some desta vez */ }
+      if (faixa.parentNode) faixa.parentNode.removeChild(faixa);
+    });
+    faixa.appendChild(ocultar);
+    // Nao sai em etiqueta, DANFE nem relatorio impresso.
+    if (!$('coletasAvisoEstilo')) {
+      var estilo = document.createElement('style');
+      estilo.id = 'coletasAvisoEstilo';
+      estilo.textContent = '@media print{#coletasAviso{display:none !important;}}';
+      (document.head || document.body).appendChild(estilo);
+    }
+    document.body.insertBefore(faixa, document.body.firstChild);
+    return faixa;
+  }
+
+  // Le a situacao agora e de 10 em 10 minutos (com a aba visivel).
+  // ler: funcao que devolve Promise com os dados de config/coletasStatus
+  // (ou null). Falha de leitura nao mostra nada: o aviso e' sobre as
+  // coletas, nao sobre a internet de quem esta' na tela.
+  var _coletasRelogio = null;
+  function vigiarColetas(ler) {
+    function conferir() {
+      return Promise.resolve().then(ler).then(function (dados) {
+        mostrarAvisosColetas(avisosDasColetas(dados, Date.now()));
+      }).catch(function (e) { console.warn('situacao das coletas:', e); });
+    }
+    if (_coletasRelogio) clearInterval(_coletasRelogio);
+    _coletasRelogio = setInterval(function () { if (!document.hidden) conferir(); }, 10 * 60000);
+    return conferir();
+  }
+
+  /* ============================================================
      Exporta
      ============================================================ */
-
   // So' entra aqui o que algum dos apps (ou os testes) realmente usa.
   // num, norm, iniciarAuth, authPronto, sair, usuario e aoMudarUsuario
   // existem e sao usados INTERNAMENTE — por tabelaItensNota,
@@ -2892,6 +3051,11 @@
     termosDaBusca: termosDaBusca,
     buscaComChips: buscaComChips,
     mostrarBusca: mostrarBusca,
+
+    avisosDasColetas: avisosDasColetas,
+    minutosDeColeta: minutosDeColeta,
+    mostrarAvisosColetas: mostrarAvisosColetas,
+    vigiarColetas: vigiarColetas,
 
     instalarErroGlobal: instalarErroGlobal,
     umPorVez: umPorVez

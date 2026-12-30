@@ -147,6 +147,18 @@
   .rd-tab tr.rd-fora td:first-child{ box-shadow:inset 3px 0 0 var(--ink-soft); }
   .rd-tab tr.rd-fora .prod{ font-weight:500; }
   .rd-tab .rd-tag-fora{ font-family:var(--font-mono); font-size:11px; color:var(--ink-soft); border:1px solid var(--ink-soft); border-radius:3px; padding:0 4px; margin-left:6px; white-space:nowrap; }
+  /* Preço × venda */
+  .pv-tab .mono{ font-family:var(--font-mono); font-size:11px; color:var(--ink-soft); }
+  .pv-tab .pv-cai{ color:var(--profit); }
+  .pv-tab .pv-sobe{ color:var(--loss); }
+  .pv-tab button.pv-prod{ background:none; border:0; padding:0; font:inherit; font-weight:600; color:var(--ink); text-align:left; cursor:pointer; text-decoration:underline dotted; }
+  .pv-tab tr.pv-mudou td{ box-shadow:inset 0 2px 0 var(--brick); }
+  /* Fornecedores ocultos do Radar: a lista para voltar a mostrar. */
+  .rd-ocultos{ border:1.5px dashed var(--ink-soft); border-radius:6px; padding:10px 12px; margin-bottom:10px; }
+  .rd-ocultos p{ margin:0 0 8px; font-size:13px; color:var(--ink-soft); }
+  .rd-ocultos .rd-oculto{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:5px 0; border-top:1px solid var(--line); }
+  .rd-ocultos .rd-oculto b{ text-transform:uppercase; font-size:13px; }
+  .rd-ocultos .rd-oculto .mono{ font-family:var(--font-mono); font-size:11px; color:var(--ink-soft); margin-right:auto; }
   .rd-tab input.rd-reforco{ width:84px; text-align:right; padding:4px 6px; font-size:13px; margin-top:2px; }
 </style>
 </head>
@@ -174,6 +186,7 @@
       <button type="button" class="btn secondary" id="verNotasBtn">📑 NF-e Emitidas</button>
       <button type="button" class="btn secondary" id="verFiscalBtn">📇 NCM &amp; ST</button>
       <button type="button" class="btn secondary" id="verRadarBtn">📡 Radar</button>
+      <button type="button" class="btn secondary" id="verPrecoVendaBtn">📈 Preço × venda</button>
       <button type="button" class="btn secondary" id="verSyncBtn">⚙ Sincronização</button>
       <!-- Sem link para o Controle de Notas: os dois rodam como apps
            instalados separados (cada um com seu manifest), e o link
@@ -771,7 +784,8 @@ Tupan</textarea>
         e sugere a compra: média diária × dias de cobertura − estoque − carteira − faturado. Com <strong>Corrigir pela falta</strong> ligado, a média de quem ficou zerado divide só pelos
         dias com estoque (no mínimo 30), para a falta não parecer pouca venda. A coluna Vendas mostra a <strong>média por mês</strong>
         (relatório de 3 meses: a venda dividida por 3, ou a média corrigida quando faltou estoque). A mesma importação atualiza o
-        estoque dos pisos no app de Etiquetas.
+        estoque dos pisos no app de Etiquetas. Fornecedor com quem a loja parou, ou de compra diária, pode sair da lista:
+        use <strong>🙈 Ocultar</strong> na faixa dele.
       </p>
       <div class="msg-mono" id="radarMsg"></div>
 
@@ -796,10 +810,67 @@ Tupan</textarea>
       <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
         <button type="button" class="btn secondary mini" id="radarVerForaBtn" style="display:none;" title="Mostra também os produtos que batem com a busca mas não estão nesta aba — para consultar o estoque ou reforçar o pedido"></button>
         <span></span>
-        <button type="button" class="btn secondary mini" id="radarRecolherTodos" title="Recolhe ou expande os produtos de todos os fornecedores">▸ Recolher todos</button>
+        <span style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn secondary mini" id="radarOcultosBtn" style="display:none;" aria-expanded="false" title="Fornecedores que não entram nas abas, nos totais nem no Excel do Radar. Clique para ver a lista e voltar a mostrar."></button>
+          <button type="button" class="btn secondary mini" id="radarRecolherTodos" title="Recolhe ou expande os produtos de todos os fornecedores">▸ Recolher todos</button>
+        </span>
       </div>
+      <div id="radarOcultosPainel" class="rd-ocultos" style="display:none;"></div>
       <div id="radarLista"></div>
       <p class="nota-explicativa" id="radarListaMsg" style="display:block;"></p>
+    </div>
+  </div>
+
+  <div id="viewPrecoVenda" style="display:none;">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <h2 style="margin:0;">Preço × venda</h2>
+        <button type="button" class="btn secondary" id="pvRecarregarBtn" title="Relê o histórico do banco">⟳ Recarregar</button>
+      </div>
+      <p class="nota-explicativa" style="margin-top:8px;">
+        Cada vez que o <strong>preço de tabela</strong> (tabela CARTÃO) de um produto muda, a tela compara a
+        <strong>venda por dia</strong> dos dias antes com a dos dias depois. O histórico é guardado sozinho, todo dia, pela
+        coleta automática: o preço vem do relatório do Radar e a venda de cada dia vem do arquivo de vendas que o computador
+        da loja grava. A conta mostra a coincidência, não a causa: época do ano, falta de estoque e promoção também mexem na venda.
+      </p>
+      <div class="msg-mono" id="pvMsg"></div>
+
+      <div class="est-controles" style="display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin:10px 0;">
+        <div><label for="pvJanela" class="rd-rot" title="Quantos dias de venda entram de cada lado da mudança de preço. Múltiplos de 7 deixam os mesmos dias da semana dos dois lados.">Comparar</label>
+          <select id="pvJanela" class="rd-num" style="width:auto;">
+            <option value="7">7 dias antes × 7 depois</option>
+            <option value="14" selected>14 dias antes × 14 depois</option>
+            <option value="28">28 dias antes × 28 depois</option>
+          </select></div>
+        <div><label for="pvPeriodo" class="rd-rot" title="Quanto do histórico é lido do banco">Histórico carregado</label>
+          <select id="pvPeriodo" class="rd-num" style="width:auto;">
+            <option value="120" selected>últimos 4 meses</option>
+            <option value="200">últimos 6 meses</option>
+            <option value="380">último ano</option>
+          </select></div>
+      </div>
+
+      <div class="etq-resumo" id="pvResumo" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:12px;"></div>
+      <div class="filtros" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+        <label class="sr-only" for="buscaPv">Buscar</label>
+        <input type="search" id="buscaPv" class="campo-busca" placeholder="Buscar por produto, código ou fornecedor...">
+      </div>
+      <div id="pvLista"></div>
+      <p class="nota-explicativa" id="pvListaMsg" style="display:block;"></p>
+    </div>
+
+    <div class="card" id="pvProdutoCard">
+      <h2>Histórico de um produto, semana a semana</h2>
+      <p class="nota-explicativa">
+        Serve também para produto que não teve mudança de preço de tabela: o <strong>preço praticado</strong> é o valor vendido
+        dividido pela quantidade, já com os descontos dados no balcão.
+      </p>
+      <div class="filtros" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+        <label class="sr-only" for="buscaPvProduto">Produto</label>
+        <input type="search" id="buscaPvProduto" class="campo-busca" placeholder="Digite o nome ou o código do produto...">
+      </div>
+      <div id="pvProdutoAchados" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;"></div>
+      <div id="pvProduto"></div>
     </div>
   </div>
 
@@ -1018,7 +1089,7 @@ Tupan</textarea>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" integrity="sha384-Ke0FJhH7LyRqDxZ0wt+/OXV38yfQVu7g9VPEEGjYmB4RVOY/ta04uecRhsMwT7V3" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-<script src="app-shared.js?v=35"></script>
+<script src="app-shared.js?v=36"></script>
 <!-- A formula de custo/margem/preco. Depende do app-shared.js acima. -->
 <script src="calculo-nucleo.js?v=10"></script>
 <!-- As contas do Painel de metas (dias uteis, previsao, limite 60%). -->
@@ -1028,6 +1099,7 @@ Tupan</textarea>
 <!-- O catalogo da pesquisa em lote por planilha (aba Concorrentes). -->
 <script src="concorrentes-nucleo.js?v=7"></script>
 <script src="radar-nucleo.js?v=14"></script>
+<script src="preco-venda-nucleo.js?v=1"></script>
 <script>
   if (window['pdfjsLib']) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
@@ -1438,6 +1510,14 @@ Tupan</textarea>
   // Agora aguarda o delete do app anterior antes de recriar. Sem o
   // await, o initializeApp seguinte podia esbarrar num app de mesmo
   // nome ainda vivo — falhava de vez em quando ao trocar de config.
+  // Aviso no alto da tela quando a coleta automática para ou falha
+  // (30/12/2026). Leitura simples, sem App.comAuth: é um relógio, e
+  // relógio não pode abrir janela de login sozinho.
+  function vigiarColetas(){
+    App.vigiarColetas(() => firestoreDb
+      ? firestoreDb.collection('config').doc('coletasStatus').get().then(d => d.exists ? d.data() : null)
+      : null);
+  }
   async function inicializarFirebase(config){
     const r = await App.iniciarFirebase('calculadoraCusto', config);
     firestoreDb = r.db;
@@ -1448,6 +1528,7 @@ Tupan</textarea>
     // que e' pessoal e nao expoe dado nenhum da empresa — ai' nao ha'
     // o que proteger com senha.)
     await App.exigirLogin();
+    vigiarColetas();
     return firestoreDb;
   }
 
@@ -2762,6 +2843,7 @@ Tupan</textarea>
       Notas:        'viewNotas',
       Fiscal:       'viewFiscal',
       Radar:        'viewRadar',
+      PrecoVenda:   'viewPrecoVenda',
       Sync:         'viewSync',
       Comparar:     'viewComparar',
       PesquisaLote: 'viewPesquisaLote'
@@ -2783,14 +2865,15 @@ Tupan</textarea>
       Concorrentes: () => promessaFirebase.then(() => { carregarHistoricoConcorrentes(); renderLotePlanilha(); }),
       Notas:        () => promessaFirebase.then(() => carregarNotasEmitidas(false)),
       Fiscal:       () => promessaFirebase.then(() => carregarFiscal(false)),
-      Radar:        () => promessaFirebase.then(() => carregarRadar(false))
+      Radar:        () => promessaFirebase.then(() => carregarRadar(false)),
+      PrecoVenda:   () => promessaFirebase.then(() => carregarPrecoVenda(false))
     },
     aoTrocar: (nome) => {
       const botoes = {
         Painel:'verPainelBtn', Calculadora:'verCalculadoraBtn',
         Frete:'verFreteBtn', Produtos:'verProdutosBtn', Cotacao:'verCotacaoBtn',
         Historico:'verHistoricoBtn', Concorrentes:'verConcorrentesBtn',
-        Notas:'verNotasBtn', Fiscal:'verFiscalBtn', Radar:'verRadarBtn', Sync:'verSyncBtn'
+        Notas:'verNotasBtn', Fiscal:'verFiscalBtn', Radar:'verRadarBtn', PrecoVenda:'verPrecoVendaBtn', Sync:'verSyncBtn'
       };
       Object.keys(botoes).forEach(v => {
         const b = $(botoes[v]);
@@ -2834,6 +2917,7 @@ Tupan</textarea>
   $('verNotasBtn').addEventListener('click', mostrarViewNotas);
   $('verFiscalBtn').addEventListener('click', ()=> router.ir('Fiscal'));
   $('verRadarBtn').addEventListener('click', ()=> router.ir('Radar'));
+  $('verPrecoVendaBtn').addEventListener('click', ()=> router.ir('PrecoVenda'));
   $('recarregarFiscalBtn').addEventListener('click', ()=> carregarFiscal(true));
   $('buscaFiscal').addEventListener('input', debounce(()=> renderFiscal(), DEBOUNCE_BUSCA));
   $('recarregarNotasBtn').addEventListener('click', ()=>carregarNotasEmitidas(true));
@@ -4504,8 +4588,12 @@ Tupan</textarea>
         // itensNotas, que nao sabe do cancelamento, e a nota cancelada
         // aparecia como pendente — com "disponivel", previsao e atraso.
         if((info.status || 'ativa') === 'cancelada'){
-          estadoHtml = '<span class="nf-badge atraso" title="Nota cancelada' +
-            (info.canceladaEm ? ' em ' + App.fmtData(info.canceladaEm) : '') + '">✕ cancelada</span>';
+          // canceladaOrigem vem do script das coletas: o Espião avisou
+          // que o fornecedor cancelou (ou a SEFAZ denegou) a nota.
+          const quemCancelou = info.canceladaOrigem === 'fornecedor' ? ' pelo fornecedor'
+            : info.canceladaOrigem === 'denegada' ? ' (denegada pela SEFAZ)' : '';
+          estadoHtml = '<span class="nf-badge atraso" title="Nota cancelada' + quemCancelou +
+            (info.canceladaEm ? ' em ' + App.fmtData(info.canceladaEm) : '') + '">✕ cancelada' + quemCancelou + '</span>';
         } else if(recebida){
           estadoHtml = '<span class="nf-badge ok">✓ recebida</span>';
         } else {
@@ -8446,7 +8534,9 @@ Tupan</textarea>
     return partes.length ? '<div class="mono">' + partes.join('<br>') + '</div>' : '<span class="mono">—</span>';
   }
   function renderRadar(){
-    const c = R.contar(radarLinhas);
+    // Fornecedor oculto não entra em contador, valor nem aba.
+    const c = R.contar(partesDoRadar().visiveis);
+    renderOcultosRadar();
     $('radarResumo').innerHTML = [
       ['comprar', 'Comprar', c.comprar + (c.valorComprar ? ' · ' + brl(c.valorComprar) : ''), c.comprar ? 'alerta' : ''],
       ['emFalta', 'Em falta (zerado com venda)', c.emFalta + (c.emFalta ? ' · ' + c.faltaSemPedido + ' sem pedido' : ''), c.faltaSemPedido ? 'alerta' : ''],
@@ -8488,11 +8578,13 @@ Tupan</textarea>
         (comReforco ? ' — para reforçar o pedido, digite a quantidade e use "Criar cotação" do fornecedor' : '') + '.</p>' : '') +
       '<div class="tabela-rolavel"><table class="quote-table rd-tab"><thead><tr>' +
       '<th>Produto</th><th class="num">Vendas (' + periodoDias + ' d)</th><th class="num">Estoque</th><th class="num">Cobertura</th><th>Chegando / histórico</th><th class="num">Sugestão</th><th>Ações</th>' +
-      '</tr></thead><tbody>' + blocosRadar(exibidos, foraCods).map(bloco => (bloco.cabecalho || '') + bloco.linhas.map(l => {
+      '</tr></thead><tbody>' + blocosRadar(exibidos, foraCods, v.codsOcultos).map(bloco => (bloco.cabecalho || '') + bloco.linhas.map(l => {
         const delta = l.estoqueAnterior != null ? l.estoque - l.estoqueAnterior : null;
         const fora = foraCods.has(l.codigo);
         return '<tr' + (fora ? ' class="rd-fora"' : '') + '>' +
-          '<td><div class="prod">' + escapeHtml(l.nome) + (fora ? '<span class="rd-tag-fora" title="Não está na aba aberta: aparece porque bate com a busca">' + escapeHtml(situacaoNoRadar(l)) + '</span>' : '') + '</div><div class="mono">' + escapeHtml(l.codigo) + (l.ean ? ' · ' + l.ean : '') + (l.naoRepor ? ' · não repor' : '') +
+          '<td><div class="prod">' + escapeHtml(l.nome) + (fora ? (v.codsOcultos.has(l.codigo)
+            ? '<span class="rd-tag-fora" title="O fornecedor deste produto está oculto no Radar: aparece só porque bate com a busca">fornecedor oculto · ' + escapeHtml(situacaoNoRadar(l)) + '</span>'
+            : '<span class="rd-tag-fora" title="Não está na aba aberta: aparece porque bate com a busca">' + escapeHtml(situacaoNoRadar(l)) + '</span>') : '') + '</div><div class="mono">' + escapeHtml(l.codigo) + (l.ean ? ' · ' + l.ean : '') + (l.naoRepor ? ' · não repor' : '') +
             (l.eanRepetido ? ' · <span style="color:var(--loss);">barras repetido no cadastro</span>' : '') +
             (l.custo != null ? ' · custo ' + brl(l.custo) + (l.custoDe ? ' (' + l.custoDe + ')' : '') + (l.venda != null ? ' · venda ' + brl(l.venda) : '') : '') + '</div></td>' +
           '<td class="num">' + fmtQ(l.vendas) + '<div class="mono" title="Média de venda por mês' + (l.corrigida ? ', já corrigida pela falta de estoque' : '') + ' (' + fmtQ(Math.round(l.mediaDia * 100) / 100) + ' por dia)">' + fmtQ(Math.round(l.mediaMes * 100) / 100) + '/mês' + (l.transacoes != null ? ' · ' + fmtQ(l.transacoes) + ' venda(s)' : '') + '</div>' +
@@ -8528,11 +8620,19 @@ Tupan</textarea>
   // `foraCods` (opcional): codigos dos produtos que estao na lista so'
   // porque batem com a busca, FORA da aba aberta (visaoDoRadar). Eles vao
   // depois dos da aba, em ordem de nome, e nao entram no valor do grupo.
-  function blocosRadar(lista, foraCods){
+  // `codsOcultos` (opcional): codigos dos produtos de fornecedor oculto
+  // (so' chegam aqui pela busca). O cabecalho deles troca "Ocultar" por
+  // "Voltar a mostrar". Grupo sem fornecedor nao tem o que ocultar.
+  function blocosRadar(lista, foraCods, codsOcultos){
     const abaComCotacao = abaComCotacaoRadar();
     const ehFora = (l) => !!(foraCods && foraCods.has(l.codigo));
     return R.porFornecedor(lista).map(g => {
       const recolhido = radarRecolhidos.has(chaveGrupo(g.fornecedor));
+      const temNome = g.linhas.some(l => !!l.fornecedor);
+      const oculto = !!codsOcultos && g.linhas.some(l => codsOcultos.has(l.codigo));
+      const botaoOcultar = !temNome ? '' : oculto
+        ? ' <span class="mono">oculto no Radar</span> <button type="button" class="btn secondary mini" data-rd-mostrar="' + escapeHtml(g.fornecedor) + '" title="Os produtos deste fornecedor voltam para as abas e os totais do Radar">👁 Voltar a mostrar</button>'
+        : ' <button type="button" class="btn secondary mini" data-rd-ocultar="' + escapeHtml(g.fornecedor) + '" title="Tira os produtos deste fornecedor das abas, dos totais e do Excel do Radar (fornecedor com quem a loja parou, ou de compra diária). A busca continua achando.">🙈 Ocultar</button>';
       const daAba = g.linhas.filter(l => !ehFora(l)), deFora = g.linhas.filter(ehFora);
       // Na aba Em falta nem todo produto tem o que comprar (ja' pedido, a
       // caminho, abaixo da compra minima): o botao so' aparece no
@@ -8543,7 +8643,7 @@ Tupan</textarea>
       return {
         cabecalho: '<tr class="rd-forn-cab' + (recolhido ? ' recolhido' : '') + '" data-rd-grupo="' + escapeHtml(g.fornecedor) + '" title="Clique para ' + (recolhido ? 'expandir' : 'recolher') + ' os produtos"><td colspan="7"><span class="rd-seta">▾</span><b>' + escapeHtml(g.fornecedor) + '</b> <span class="mono">· ' + daAba.length + ' produto(s)' +
           (deFora.length ? ' + ' + deFora.length + ' fora da aba' : '') + (comCotacao && valor ? ' · ' + brl(valor) : '') + '</span>' +
-          (comCotacao ? ' <button type="button" class="btn secondary mini" data-rd-cotacao="' + escapeHtml(g.fornecedor) + '" title="Abre a Cotação com estes produtos e quantidades já preenchidos">📝 Criar cotação</button>' : '') + '</td></tr>',
+          (comCotacao ? ' <button type="button" class="btn secondary mini" data-rd-cotacao="' + escapeHtml(g.fornecedor) + '" title="Abre a Cotação com estes produtos e quantidades já preenchidos">📝 Criar cotação</button>' : '') + botaoOcultar + '</td></tr>',
         linhas: recolhido ? [] : R.ordenar(daAba, radarAba).concat(deFora)
       };
     });
@@ -8563,21 +8663,114 @@ Tupan</textarea>
   function abaComCotacaoRadar(){ return radarAba === 'comprar' || radarAba === 'conferir' || radarAba === 'emFalta'; }
   // Puro: { lista (a aba), fora (batem com a busca, fora da aba, por nome),
   //         mostrar, visiveis (os de fora que vao para a tela) }
-  function separarForaDaAba(linhas, aba, termos, verFora, maxFora){
+  // `ocultas` (opcional): linhas de fornecedor oculto. Estao fora de
+  // TODAS as abas (inclusive "Todos"), entao so' a busca acha.
+  function separarForaDaAba(linhas, aba, termos, verFora, maxFora, ocultas){
     termos = (termos || []).filter(Boolean);
     const lista = R.ordenar(R.filtrar(linhas, { aba: aba, termos: termos }), aba);
     let fora = [];
-    if(termos.length && aba !== 'todos'){
-      const naAba = new Set(lista.map(l => l.codigo));
-      fora = R.filtrar(linhas, { aba: 'todos', termos: termos }).filter(l => !naAba.has(l.codigo))
-        .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+    if(termos.length){
+      if(aba !== 'todos'){
+        const naAba = new Set(lista.map(l => l.codigo));
+        fora = R.filtrar(linhas, { aba: 'todos', termos: termos }).filter(l => !naAba.has(l.codigo));
+      }
+      if(ocultas && ocultas.length) fora = fora.concat(R.filtrar(ocultas, { aba: 'todos', termos: termos }));
+      fora.sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
     }
     const mostrar = fora.length > 0 && (verFora || !lista.length);
     return { lista: lista, fora: fora, mostrar: mostrar, visiveis: mostrar ? fora.slice(0, maxFora) : [] };
   }
-  function visaoDoRadar(){
-    return separarForaDaAba(radarLinhas, radarAba, App.termosDaBusca($('buscaRadar')), radarVerFora, RD_MAX_FORA);
+
+  // ── Fornecedores ocultos (30/12/2026) ──
+  // Fornecedor com quem a loja parou de trabalhar, ou de compra diaria
+  // que nao passa por quem olha o Radar: os produtos dele saem das abas,
+  // dos totais e do Excel. A lista fica em config/radarParametros
+  // (fornecedoresOcultos) e vale para todos os usuarios. A busca ainda
+  // acha os produtos, com o selo "fornecedor oculto": e' a consulta de
+  // estoque, que nao pode depender de o fornecedor estar 'a vista.
+  // Puro: { visiveis, ocultas }. `norm` compara sem acento nem caixa.
+  // Produto sem fornecedor nunca e' oculto.
+  function separarOcultosDoRadar(linhas, ocultos, norm){
+    const chaves = new Set((ocultos || []).map(norm).filter(Boolean));
+    const visiveis = [], ocultas = [];
+    (linhas || []).forEach(l => { (l.fornecedor && chaves.has(norm(l.fornecedor)) ? ocultas : visiveis).push(l); });
+    return { visiveis: visiveis, ocultas: ocultas };
   }
+  function partesDoRadar(){
+    return separarOcultosDoRadar(radarLinhas, radarParametros.fornecedoresOcultos, normalizarTexto);
+  }
+  function visaoDoRadar(){
+    const p = partesDoRadar();
+    const v = separarForaDaAba(p.visiveis, radarAba, App.termosDaBusca($('buscaRadar')), radarVerFora, RD_MAX_FORA, p.ocultas);
+    v.codsOcultos = new Set(p.ocultas.map(l => l.codigo));
+    return v;
+  }
+  // A lista dos ocultos, para voltar a mostrar. O botao so' existe
+  // quando ha' algum.
+  let radarOcultosAberto = false;
+  function renderOcultosRadar(){
+    const vistos = new Set();
+    const ocultos = (radarParametros.fornecedoresOcultos || []).filter(f => {
+      const k = normalizarTexto(f);
+      if(!k || vistos.has(k)) return false;
+      vistos.add(k); return true;
+    }).sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
+    const btn = $('radarOcultosBtn'), painel = $('radarOcultosPainel');
+    if(!ocultos.length) radarOcultosAberto = false;
+    btn.style.display = ocultos.length ? '' : 'none';
+    btn.textContent = '🙈 Fornecedores ocultos (' + ocultos.length + ')';
+    btn.setAttribute('aria-expanded', radarOcultosAberto ? 'true' : 'false');
+    painel.style.display = radarOcultosAberto ? '' : 'none';
+    if(!radarOcultosAberto){ painel.innerHTML = ''; return; }
+    const qtdPor = {};
+    radarLinhas.forEach(l => { if(l.fornecedor){ const k = normalizarTexto(l.fornecedor); qtdPor[k] = (qtdPor[k] || 0) + 1; } });
+    painel.innerHTML = '<p>Os produtos destes fornecedores não entram nas abas, nos totais nem no Excel do Radar. A busca ainda acha cada produto, para consultar o estoque.</p>' +
+      ocultos.map(f => {
+        const q = qtdPor[normalizarTexto(f)] || 0;
+        return '<div class="rd-oculto"><b>' + escapeHtml(f) + '</b><span class="mono">' + (q ? q + ' produto(s) no relatório' : 'nenhum produto no relatório de hoje') + '</span>' +
+          '<button type="button" class="btn secondary mini" data-rd-mostrar="' + escapeHtml(f) + '">👁 Voltar a mostrar</button></div>';
+      }).join('');
+  }
+  $('radarOcultosBtn').addEventListener('click', () => { radarOcultosAberto = !radarOcultosAberto; renderOcultosRadar(); });
+  // arrayUnion / arrayRemove: duas pessoas ocultando fornecedores
+  // diferentes ao mesmo tempo nao apagam a escolha uma da outra.
+  // Para voltar a mostrar, sai TODA grafia guardada que da' o mesmo nome.
+  async function gravarFornecedorOculto(nome, ocultar){
+    const FV = firebase.firestore.FieldValue;
+    const atuais = radarParametros.fornecedoresOcultos || [];
+    const chave = normalizarTexto(nome);
+    const alvo = ocultar ? [nome] : atuais.filter(f => normalizarTexto(f) === chave);
+    if(!chave || !alvo.length) return true;
+    try{
+      await App.comAuth(() => exigirDb().collection('config').doc(RADAR_PARAMETROS)
+        .set({ fornecedoresOcultos: ocultar ? FV.arrayUnion.apply(FV, alvo) : FV.arrayRemove.apply(FV, alvo) }, { merge: true }));
+    }catch(e){ App.toastErro('Erro ao guardar os fornecedores ocultos', e); return false; }
+    radarParametros.fornecedoresOcultos = ocultar
+      ? atuais.concat(atuais.indexOf(nome) === -1 ? [nome] : [])
+      : atuais.filter(f => normalizarTexto(f) !== chave);
+    return true;
+  }
+  App.delegar($('radarLista'), 'click', '[data-rd-ocultar]', async (b) => {
+    const forn = b.dataset.rdOcultar, chave = normalizarTexto(forn);
+    const qtd = radarLinhas.filter(l => l.fornecedor && normalizarTexto(l.fornecedor) === chave).length;
+    const ok = await App.confirmar({
+      titulo: 'Ocultar fornecedor no Radar',
+      mensagem: 'Os ' + qtd + ' produto(s) de ' + forn + ' saem das abas, dos totais e do Excel do Radar, para todos os usuários. ' +
+        'A busca continua achando cada produto, e o botão "Fornecedores ocultos" traz o fornecedor de volta quando quiser.',
+      confirmar: 'Ocultar'
+    });
+    if(!ok) return;
+    b.disabled = true;
+    if(await gravarFornecedorOculto(forn, true)) App.toast(forn + ' oculto no Radar. Para voltar, use "🙈 Fornecedores ocultos".', 'info');
+    renderRadar();
+  });
+  const voltarAMostrarFornecedor = async (b) => {
+    b.disabled = true;
+    if(await gravarFornecedorOculto(b.dataset.rdMostrar, false)) App.toast(b.dataset.rdMostrar + ' voltou para o Radar.', 'info');
+    renderRadar();
+  };
+  App.delegar($('radarLista'), 'click', '[data-rd-mostrar]', voltarAMostrarFornecedor);
+  App.delegar($('radarOcultosPainel'), 'click', '[data-rd-mostrar]', voltarAMostrarFornecedor);
   // Em que situacao do Radar o produto de fora da aba esta' (o selo ao lado do nome).
   function situacaoNoRadar(l){
     const f = l.flags || {};
@@ -8798,15 +8991,203 @@ Tupan</textarea>
 
   $('radarExcelBtn').addEventListener('click', () => {
     if(typeof XLSX === 'undefined'){ App.toastErro('Planilhas indisponíveis', 'A biblioteca de Excel (CDN) não carregou.'); return; }
-    const lista = R.ordenar(R.filtrar(radarLinhas, { aba: radarAba, termos: App.termosDaBusca($('buscaRadar')) }), radarAba);
+    const lista = R.ordenar(R.filtrar(partesDoRadar().visiveis, { aba: radarAba, termos: App.termosDaBusca($('buscaRadar')) }), radarAba);
     if(!lista.length){ App.toast('Nada para exportar nesta aba.', 'info'); return; }
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(R.linhasExcel(lista)), (R.ABAS[radarAba] || R.ABAS.todos).rotulo.slice(0, 30));
     XLSX.writeFile(wb, 'radar ' + radarAba + ' ' + App.hojeISO() + '.xlsx');
   });
 
+  // ═══════════ PREÇO × VENDA ═══════════
+  // "A venda subiu quando o preço caiu?" (30/12/2026). As contas estão em
+  // preco-venda-nucleo.js. O histórico é gravado pelo Apps Script das
+  // coletas, um documento por dia (config/histDia_AAAA-MM-DD), mais o
+  // último preço de tabela de cada produto (config/histPrecos). Aqui só
+  // leitura e tela.
+  const PV = PrecoVendaNucleo;
+  let pvHist = null;           // PV.montarHistorico(...) do período carregado
+  let pvPrecosAtuais = {};     // codigo -> preço de tabela na última leitura
+  let pvPrecosEm = '';         // dia da última leitura de preços
+  let pvCarregando = null;
+  let pvFiltro = 'todas';
+  let pvProduto = '';
+  const PV_MAX_LINHAS = 300;
+  // Os contadores do alto filtram a lista: cada um junta as leituras afins.
+  const PV_GRUPOS = [
+    ['todas', 'Mudanças de preço', null, ''],
+    ['caiuSubiu', 'Preço caiu, venda subiu', ['caiuSubiu'], ''],
+    ['caiuSem', 'Preço caiu, venda não subiu', ['caiuIgual', 'caiuCaiu'], 'alerta'],
+    ['subiuCaiu', 'Preço subiu, venda caiu', ['subiuCaiu'], 'alerta'],
+    ['subiuSem', 'Preço subiu, venda não caiu', ['subiuIgual', 'subiuSubiu'], ''],
+    ['espera', 'Ainda sem comparação', ['aguardando', 'semBase', 'semVenda'], '']
+  ];
+  const setPvMsg = (t) => { $('pvMsg').textContent = t; };
+  const pvPct = (v) => v == null ? '—' : (v > 0 ? '+' : '') + (v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+  const pvProdutoInfo = (cod) => (radarDoc && radarDoc.produtos && radarDoc.produtos[cod]) || null;
+  const pvNome = (cod) => { const p = pvProdutoInfo(cod); return (p && p.n) || ('Produto ' + cod); };
+
+  function carregarPrecoVenda(forcar){
+    if(!firestoreDb){ setPvMsg('Firebase não conectado — configure na tela de Sincronização.'); return Promise.resolve(); }
+    if(pvHist && !forcar){ renderPrecoVenda(); return Promise.resolve(); }
+    if(pvCarregando) return pvCarregando;
+    pvCarregando = (async () => {
+      setPvMsg('Carregando o histórico...');
+      try{
+        const dias = Math.max(30, Number($('pvPeriodo').value) || 120);
+        const hoje = App.hojeISO(), ini = PV.somarDias(hoje, -dias);
+        const id = firebase.firestore.FieldPath.documentId();
+        const [snap, precos] = await Promise.all([
+          App.comAuth(() => exigirDb().collection('config').where(id, '>=', 'histDia_' + ini).where(id, '<=', 'histDia_' + hoje).get()),
+          App.comAuth(() => exigirDb().collection('config').doc('histPrecos').get()),
+          // Os nomes dos produtos vêm do resumo do Radar (o histórico só guarda o código).
+          radarDoc ? null : lerResumoRadar().then(d => { if(d) radarDoc = d; }).catch(e => console.error('nomes dos produtos (radar):', e))
+        ]);
+        pvHist = PV.montarHistorico(snap.docs.map(d => d.data()));
+        pvPrecosAtuais = {}; pvPrecosEm = '';
+        if(precos.exists){
+          const x = precos.data() || {};
+          pvPrecosEm = x.atualizadoEm || '';
+          try{ pvPrecosAtuais = JSON.parse(x.json || '{}') || {}; }catch(e){ console.error('preços de tabela:', e); }
+        }
+        renderPrecoVenda();
+      }catch(e){
+        console.error(e);
+        pvHist = null;
+        $('pvResumo').innerHTML = ''; $('pvLista').innerHTML = ''; $('pvListaMsg').textContent = ''; $('pvProduto').innerHTML = '';
+        setPvMsg('Erro ao carregar o histórico: ' + App.erroDe(e));
+      }finally{ pvCarregando = null; }
+    })();
+    return pvCarregando;
+  }
+
+  // A venda de um lado da mudança: média por dia em cima, o detalhe embaixo.
+  function htmlLadoPv(lado){
+    if(!lado.dias) return '<span class="mono">sem dias com venda registrada</span>';
+    return '<b>' + fmtQ(Math.round(lado.mediaDia * 100) / 100) + '</b>/dia' +
+      '<div class="mono">' + fmtQ(lado.qtd) + ' em ' + lado.dias + ' dia(s)' + (lado.precoMedio != null ? ' · praticado ' + brl(lado.precoMedio) : '') + '</div>' +
+      '<div class="mono">' + App.fmtData(lado.ini) + ' a ' + App.fmtData(lado.fim) + '</div>';
+  }
+
+  function renderPrecoVenda(){
+    if(!pvHist) return;
+    const janela = Number($('pvJanela').value) || 14;
+    const todas = PV.mudancasDePreco(pvHist, { janela: janela });
+    const c = PV.contar(todas);
+    const nPrecos = Object.keys(pvPrecosAtuais).length;
+    setPvMsg(
+      (nPrecos ? 'Preço de tabela de ' + nPrecos + ' produtos, lido pela última vez em ' + App.fmtData(pvPrecosEm) + '.'
+        : 'O preço de tabela ainda não está sendo guardado: ele começa quando a versão nova do script das coletas estiver no Apps Script.') + ' ' +
+      (pvHist.cobertos.length ? 'Venda por dia: ' + pvHist.cobertos.length + ' dia(s) carregados, de ' + App.fmtData(pvHist.primeiro) + ' a ' + App.fmtData(pvHist.ultimo) + '.'
+        : 'Venda por dia: ainda não chegou. Falta o computador da loja gravar o arquivo Vendas_Dia.json.'));
+
+    const conta = (leituras) => leituras ? leituras.reduce((s, k) => s + (c[k] || 0), 0) : c.total;
+    $('pvResumo').innerHTML = PV_GRUPOS.map(([id, rot, leituras, cls]) => {
+      const n = conta(leituras);
+      return '<button type="button" class="etq-kpi" data-pv-filtro="' + id + '" aria-pressed="' + (pvFiltro === id ? 'true' : 'false') + '"><span class="k-rot">' + rot + '</span><span class="k-val ' + (n ? cls : '') + '">' + n + '</span></button>';
+    }).join('');
+
+    const grupo = PV_GRUPOS.find(g => g[0] === pvFiltro) || PV_GRUPOS[0];
+    const termos = App.termosDaBusca($('buscaPv'));
+    let lista = todas.filter(m => !grupo[2] || grupo[2].indexOf(m.leitura) !== -1);
+    if(termos.length) lista = lista.filter(m => {
+      const p = pvProdutoInfo(m.codigo) || {};
+      const alvo = normalizarTexto(m.codigo + ' ' + (p.n || '') + ' ' + (p.f || '') + ' ' + (p.e || ''));
+      return termos.some(termo => alvo.includes(termo));
+    });
+    const visiveis = lista.slice(0, PV_MAX_LINHAS);
+    $('pvListaMsg').textContent = !todas.length
+      ? (nPrecos ? 'Nenhuma mudança de preço de tabela no período carregado. Elas aparecem aqui no dia em que o relatório do Radar trouxer um preço diferente do dia anterior.' : '')
+      : !lista.length ? 'Nenhuma mudança com esses filtros.'
+      : lista.length + ' mudança(s)' + (lista.length > visiveis.length ? ' (mostrando as ' + visiveis.length + ' mais recentes: refine a busca para ver as outras)' : '');
+    $('pvLista').innerHTML = !visiveis.length ? '' :
+      '<div class="tabela-rolavel"><table class="quote-table pv-tab"><thead><tr>' +
+      '<th>Mudou em</th><th>Produto</th><th class="num">Preço de tabela</th><th class="num">Venda antes</th><th class="num">Venda depois</th><th class="num">Variação</th><th>Leitura</th>' +
+      '</tr></thead><tbody>' + visiveis.map(m => {
+        const p = pvProdutoInfo(m.codigo) || {};
+        const L = PV.LEITURAS[m.leitura] || { rotulo: m.leitura, tom: '' };
+        return '<tr>' +
+          '<td style="white-space:nowrap;">' + App.fmtData(m.dia) + '</td>' +
+          '<td><button type="button" class="pv-prod" data-pv-produto="' + escapeHtml(m.codigo) + '" title="Ver a venda deste produto semana a semana">' + escapeHtml(pvNome(m.codigo)) + '</button>' +
+            '<div class="mono">' + escapeHtml(m.codigo) + (p.f ? ' · ' + escapeHtml(p.f) : '') + '</div></td>' +
+          '<td class="num" style="white-space:nowrap;">' + brl(m.de) + ' → <b>' + brl(m.para) + '</b><div class="mono ' + (m.varPreco < 0 ? 'pv-cai' : 'pv-sobe') + '">' + pvPct(m.varPreco) + '</div></td>' +
+          '<td class="num">' + htmlLadoPv(m.antes) + '</td>' +
+          '<td class="num">' + htmlLadoPv(m.depois) + '</td>' +
+          '<td class="num">' + (m.varVenda != null ? '<b>' + pvPct(m.varVenda) + '</b><div class="mono">na quantidade por dia</div>' : '<span class="mono">—</span>') +
+            (m.varValor != null ? '<div class="mono">faturamento ' + pvPct(m.varValor) + '</div>' : '') + '</td>' +
+          '<td><span class="nf-badge ' + (L.tom === 'bom' ? 'ok' : L.tom === 'ruim' ? 'atraso' : 'aguarda') + '" style="white-space:normal;">' + escapeHtml(L.rotulo) + '</span></td>' +
+          '</tr>';
+      }).join('') + '</tbody></table></div>';
+    renderProdutoPv();
+  }
+
+  // Semana a semana de um produto (o card de baixo).
+  function renderProdutoPv(){
+    const alvo = $('pvProduto');
+    if(!pvHist || !pvProduto){ alvo.innerHTML = ''; return; }
+    const p = pvProdutoInfo(pvProduto) || {};
+    const atual = Number(pvPrecosAtuais[pvProduto]) || 0;
+    const semanas = PV.semanasDoProduto(pvHist, pvProduto, 26, atual);
+    const cab = '<p style="margin:0 0 8px;"><b>' + escapeHtml(pvNome(pvProduto)) + '</b> <span class="mono" style="font-family:var(--font-mono); font-size:11px; color:var(--ink-soft);">' +
+      escapeHtml(pvProduto) + (p.f ? ' · ' + escapeHtml(p.f) : '') + (atual ? ' · tabela hoje ' + brl(atual) : '') + (p.q != null ? ' · estoque ' + fmtQ(p.q) : '') + '</span></p>';
+    if(!semanas.length){
+      alvo.innerHTML = cab + '<p class="nota-explicativa" style="display:block;">Ainda não há venda por dia registrada no período carregado.</p>';
+      return;
+    }
+    alvo.innerHTML = cab + '<div class="tabela-rolavel"><table class="quote-table pv-tab"><thead><tr>' +
+      '<th>Semana</th><th class="num">Dias com dado</th><th class="num">Quantidade</th><th class="num">Por dia</th><th class="num">Faturado</th><th class="num">Preço praticado</th><th class="num">Preço de tabela</th>' +
+      '</tr></thead><tbody>' + semanas.map(s =>
+        '<tr' + (s.mudou ? ' class="pv-mudou"' : '') + '>' +
+        '<td style="white-space:nowrap;">' + App.fmtData(s.ini) + ' a ' + App.fmtData(s.fim) + '</td>' +
+        '<td class="num">' + s.dias + '</td>' +
+        '<td class="num"><b>' + fmtQ(s.qtd) + '</b></td>' +
+        '<td class="num">' + fmtQ(Math.round(s.mediaDia * 100) / 100) + '</td>' +
+        '<td class="num">' + brl(s.valor) + '</td>' +
+        '<td class="num">' + (s.precoMedio != null ? brl(s.precoMedio) : '—') + '</td>' +
+        '<td class="num">' + (s.precoTabela != null ? brl(s.precoTabela) : '—') + (s.mudou ? '<div class="mono">mudou nesta semana</div>' : '') + '</td>' +
+        '</tr>').join('') + '</tbody></table></div>';
+  }
+  // Puro: os produtos do resumo do Radar que batem com o que foi digitado
+  // (código exato primeiro; depois todas as palavras no nome), até `max`.
+  function acharProdutosPv(produtos, texto, norm, max){
+    const t = norm(texto).trim();
+    if(!t) return [];
+    const palavras = t.split(/\s+/);
+    const exatos = [], outros = [];
+    Object.keys(produtos || {}).forEach(cod => {
+      const nome = norm((produtos[cod] && produtos[cod].n) || '');
+      if(norm(cod) === t) exatos.push(cod);
+      else if(palavras.every(w => nome.includes(w) || norm(cod).includes(w))) outros.push(cod);
+    });
+    outros.sort((a, b) => String((produtos[a] && produtos[a].n) || '').localeCompare(String((produtos[b] && produtos[b].n) || ''), 'pt-BR'));
+    return exatos.concat(outros).slice(0, max);
+  }
+  function renderAchadosPv(){
+    const texto = $('buscaPvProduto').value;
+    const achados = acharProdutosPv(radarDoc && radarDoc.produtos, texto, normalizarTexto, 12);
+    // Sem o resumo do Radar não há nomes: o código digitado inteiro ainda serve.
+    const lista = achados.length ? achados : (String(texto).trim() && !(radarDoc && radarDoc.produtos) ? [String(texto).trim()] : []);
+    $('pvProdutoAchados').innerHTML = lista.map(cod =>
+      '<button type="button" class="chip-filtro" data-pv-produto="' + escapeHtml(cod) + '" aria-pressed="' + (cod === pvProduto ? 'true' : 'false') + '">' + escapeHtml(pvNome(cod)) + ' <span style="opacity:.7;">' + escapeHtml(cod) + '</span></button>').join('') ||
+      (String(texto).trim() ? '<span class="msg-mono">Nenhum produto com esse nome ou código no relatório do Radar.</span>' : '');
+  }
+  const escolherProdutoPv = (b) => {
+    pvProduto = b.dataset.pvProduto;
+    renderAchadosPv();
+    renderProdutoPv();
+    $('pvProdutoCard').scrollIntoView({ block: 'start' });
+  };
+  App.delegar($('pvLista'), 'click', '[data-pv-produto]', escolherProdutoPv);
+  App.delegar($('pvProdutoAchados'), 'click', '[data-pv-produto]', escolherProdutoPv);
+  App.delegar($('pvResumo'), 'click', '[data-pv-filtro]', (b) => { pvFiltro = b.dataset.pvFiltro; renderPrecoVenda(); });
+  $('pvJanela').addEventListener('change', renderPrecoVenda);
+  $('pvPeriodo').addEventListener('change', () => carregarPrecoVenda(true));
+  $('pvRecarregarBtn').addEventListener('click', () => carregarPrecoVenda(true));
+  $('buscaPv').addEventListener('input', App.debounce(renderPrecoVenda, 250));
+  $('buscaPvProduto').addEventListener('input', App.debounce(renderAchadosPv, 250));
+
   // Depois de entrar, recarrega o que a tela precisa.
   window.__aoEntrar = async ()=>{
+    vigiarColetas();
     // Antes do histórico: é a lista de produtos que traz os preços de
     // venda que a coluna "Venda" e a margem mostram.
     await atualizarListaSalvos();
@@ -8819,6 +9200,7 @@ Tupan</textarea>
     if(router.atual() === 'Notas') carregarNotasEmitidas(true);
     if(router.atual() === 'Fiscal') carregarFiscal(true);
     if(router.atual() === 'Radar') carregarRadar(true);
+    if(router.atual() === 'PrecoVenda') carregarPrecoVenda(true);
   };
 
   (async ()=>{

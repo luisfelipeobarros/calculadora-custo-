@@ -429,7 +429,7 @@
         Emitidas contra a empresa e ainda sem entrada no ERP. Somem daqui automaticamente quando o XML entra na pasta de importação.
       </p>
       <p class="nota-explicativa" id="explicaCanceladas" style="display:none;">
-        Marcadas manualmente na lista de importação. Cancelar tira a nota da lista e desativa as duplicatas dela.
+        Marcadas manualmente na lista de importação, ou sozinhas quando o fornecedor cancela a nota na SEFAZ. Cancelar tira a nota da lista e desativa as duplicatas dela.
       </p>
       <div class="filtros">
         <label class="sr-only" for="buscaImportar">Buscar nota</label>
@@ -835,7 +835,7 @@
 <!-- MESMA versao do index.html (3.11.174, a ultima UMD; v4+ e' ESM-only).
      Duas copias em versoes diferentes seria fonte garantida de bug. -->
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-<script src="app-shared.js?v=35"></script>
+<script src="app-shared.js?v=36"></script>
 <!-- As regras de leitura e casamento do DDA. Depende do app-shared.js acima. -->
 <script src="dda-nucleo.js?v=9"></script>
 <!-- As contas do Simulador de compra (parcelas, rampa, projecao). -->
@@ -1361,6 +1361,7 @@
       return App.exigirLogin();
     }).then(function(){
       prontoParaEscutar = true;
+      vigiarColetas();
       // Login refeito com as escutas ja' abertas: reabre (o app do
       // Firebase e' outro). Senao, so' abre se a tela atual usa notas.
       if(escutasAbertas){
@@ -1400,8 +1401,19 @@
   // Entrar pela barra de cima: reabre o que a sessao expirada derrubou —
   // bancos/categorias/lancamentos (iniciarLancamentos cancela as
   // anteriores) e, se ja' estavam abertas, as escutas de notas.
+  // Aviso no alto da tela quando a coleta automática para ou falha
+  // (30/12/2026). Leitura simples, sem App.comAuth: é um relógio, e
+  // relógio não pode abrir janela de login sozinho.
+  function vigiarColetas(){
+    App.vigiarColetas(function(){
+      if(!db) return null;
+      return db.collection('config').doc('coletasStatus').get()
+        .then(function(d){ return d.exists ? d.data() : null; });
+    });
+  }
   window.__aoEntrar = function(){
     if(!db) return;
+    vigiarColetas();
     iniciarLancamentos();
     if(escutasAbertas) escutarColecoes();
     renderAtual();
@@ -6047,6 +6059,34 @@
 
   var COLUNAS_CANCELADAS = 8;
 
+  // Quem cancelou (30/12/2026). O script das coletas grava
+  // canceladaOrigem quando o Espião informa que o FORNECEDOR cancelou
+  // a nota (ou que a SEFAZ denegou). Cancelamento feito aqui na tela
+  // não tem esse campo e fica sem selo, como sempre foi.
+  // Os dois avisos são o que alguém precisa conferir na mão: a nota já
+  // tinha entrada no sistema, ou já tinha boleto pago.
+  function htmlOrigemCancelamento(n){
+    var origem = n.canceladaOrigem;
+    if(origem !== 'fornecedor' && origem !== 'denegada') return '';
+    var html = '<br><span class="badge atrasado" style="font-size:9.5px;" title="' +
+      (origem === 'denegada'
+        ? 'A SEFAZ denegou esta nota. O sistema marcou como cancelada sozinho.'
+        : 'O fornecedor cancelou esta nota na SEFAZ. O sistema marcou como cancelada sozinho.') + '">' +
+      (origem === 'denegada' ? 'denegada pela SEFAZ' : 'pelo fornecedor') + '</span>';
+    if(n.noSistema === true){
+      html += '<br><span class="badge avencer" style="font-size:9.5px;" ' +
+        'title="Esta nota já tinha entrada no sistema quando foi cancelada. Confira a entrada no Shop9.">' +
+        '⚠ já lançada no sistema</span>';
+    }
+    var pagas = duplicatas.filter(function(d){ return d.chaveAcesso === n.id && d.pago === true; }).length;
+    if(pagas){
+      html += '<br><span class="badge avencer" style="font-size:9.5px;" ' +
+        'title="Há boleto desta nota marcado como pago. Confira com o fornecedor.">' +
+        '⚠ ' + pagas + ' boleto' + (pagas > 1 ? 's' : '') + ' pago' + (pagas > 1 ? 's' : '') + '</span>';
+    }
+    return html;
+  }
+
   function renderCanceladas(){
     // "Nenhuma nota cancelada" antes de as notas chegarem seria afirmar
     // sem saber (quem chama pela busca ou pelo "mostrar mais" cai aqui).
@@ -6113,7 +6153,7 @@
         '<td>' + fmtData(n.dataEmissao) + '</td>' +
         '<td>' + escapeHtml(fornecedorEmCelula(n.nomeEmitente, fornecedorDaNota(n))) + '</td>' +
         '<td>' + brl(n.valorTotal) + '</td>' +
-        '<td>' + fmtData(n.canceladaEm) + '</td>' +
+        '<td>' + fmtData(n.canceladaEm) + htmlOrigemCancelamento(n) + '</td>' +
         '<td style="white-space:nowrap;">' +
           '<label style="cursor:pointer; font-family:var(--font-mono); font-size:11px;">' +
             '<input type="checkbox" data-devolucao="' + escapeHtml(n.id) + '"' + (ehDevolucao ? ' checked' : '') +

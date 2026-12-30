@@ -426,7 +426,7 @@ ali.
 node testes/executar.js
 ```
 
-Não precisa instalar nada. São trinta e duas etapas, em vinte e duas frentes:
+Não precisa instalar nada. São trinta e três etapas, em vinte e três frentes:
 
 0. **Versões dos arquivos compartilhados** — `testes/versoes.js`: o
    `?v=` de cada arquivo é o mesmo em todos os HTML, e arquivo que mudou
@@ -630,6 +630,12 @@ Não precisa instalar nada. São trinta e duas etapas, em vinte e duas frentes:
     dias zerado (relatório Compras_Radar): a média corrigida pela falta
     de estoque (divide pelos dias com estoque, no mínimo 30; venda
     concentrada e encomenda ficam fora) e a aba "Em falta".
+15d. **Preço × venda** — 35 verificações em `preco-venda-nucleo.js` (tela
+    Preço × venda da Calculadora): leitura dos documentos do dia, média
+    por dia só com os dias que têm dado, os dias incertos em volta da
+    mudança de preço fora da conta, janela cortada por outra mudança do
+    mesmo produto, "aguardando" × "sem base", a faixa de 10% que separa
+    "venda igual" de subiu ou caiu, e o semana a semana de um produto.
 16. **Lançamentos contábeis** — 95 verificações em
     `lancamentos-nucleo.js`: as **partidas dobradas** montadas pelo app
     (saída = D categoria / C banco; entrada = D banco / C categoria;
@@ -1090,16 +1096,118 @@ confere que a cópia dá o mesmo resultado do núcleo antes de gravar;
 
 ### O que ficou de fora, e por quê
 
-- **Script do coletor (Apps Script):** a cópia local em `amostras/` está
-  atrás da versão do editor (não tem a leitura de CT-e). Três correções
-  esperam a versão atual: gravação que falha sozinha no lote some sem
-  aviso; `noSistemaEm` é regravado ao reprocessar; lote recusado trava.
+- **Script do coletor (Apps Script):** resolvido em 30/12/2026, ver a
+  seção seguinte.
 - **Conferência de integridade do worker do pdf.js:** mexe na leitura de
   PDF e pede teste em navegador.
 - **Id do lançamento importado sem sequencial:** mudar duplicaria o que já
   foi importado; ficou o aviso.
 - **Cotações que já contaram a mesma nota duas vezes** pelo núcleo antigo
   não são desfeitas; só os casamentos novos respeitam a quantidade.
+
+---
+
+## 30/12/2026, segunda rodada: coletas, notas canceladas e Radar
+
+### Script das coletas (Apps Script, projeto "Exportar NFe")
+
+A cópia de trabalho fica em `amostras/` (fora do git) e é colada à mão no
+editor. `amostras/teste-script/` tem um simulador (Drive, Firestore REST,
+API do Espião e relógio falsos) para comparar duas versões do script
+antes de colar.
+
+- **Mesmo documento duas vezes no lote:** parcelas "2" e "02" da mesma
+  nota viravam o mesmo documento e o Firestore recusava o lote inteiro,
+  toda execução. O lote agora é fechado antes de repetir um documento e
+  a parcela repetida ganha sufixo.
+- **Limite de 6 minutos:** as cinco coletas dividem um prazo só (320 s);
+  o que não coube fica para a execução seguinte.
+- **Nota cancelada pelo fornecedor:** quando o Espião informa o
+  cancelamento (ou a denegação), o script grava `status: "cancelada"`,
+  `canceladaEm` e `canceladaOrigem` (`fornecedor` ou `denegada`) na nota
+  que já está no app. Cada nota é marcada uma vez só: quem clicar em
+  "Reativar" não vê a nota ser cancelada de novo.
+- **Situação das coletas:** ao fim de cada execução o script grava
+  `config/coletasStatus` = `{ rodouEm, etapas: { radar | historico |
+  entradas | notas | nfse | frete: { nome, nivel, texto, em, desde } } }`.
+
+### Aviso de coleta parada (Calculadora e Controle de Notas)
+
+`App.vigiarColetas` lê `config/coletasStatus` ao entrar e de 10 em 10
+minutos, e mostra uma faixa no alto da tela quando:
+
+- o script não roda há mais de 100 minutos da janela de trabalho (segunda
+  a sábado, 7h às 19h; domingo e madrugada não contam);
+- uma etapa terminou com erro (credencial do Espião recusada, por exemplo);
+- uma etapa está com aviso há mais de 1 hora (Radar e entradas avisam na
+  hora, porque o script já espera antes de reclamar).
+
+"Ocultar por hoje" vale para aquele conjunto de avisos, naquele navegador.
+A regra é `App.avisosDasColetas` (pura, testada em `testes/helpers.js`).
+Enquanto o script antigo estiver no editor o documento não existe e nada
+aparece.
+
+### Controle de Notas e NF-e Emitidas
+
+- A lista de Canceladas mostra quem cancelou ("pelo fornecedor" ou
+  "denegada pela SEFAZ") e avisa quando a nota já tinha entrada no
+  sistema ou boleto pago. A aba NF-e Emitidas mostra o mesmo no selo.
+- As regras do Firestore não mudaram: o navegador continua sem poder
+  gravar `canceladaOrigem`, só o script.
+
+### Radar: fornecedores ocultos
+
+- Botão "🙈 Ocultar" na faixa de cada fornecedor. Os produtos dele saem
+  das abas, dos contadores, dos valores e do Excel, para todos os
+  usuários. Serve para fornecedor com quem a loja parou e para compra
+  diária que não passa por quem olha o Radar.
+- A lista fica em `config/radarParametros.fornecedoresOcultos` (gravada
+  com `arrayUnion` / `arrayRemove`) e a comparação ignora acento e caixa.
+- A busca continua achando os produtos, com o selo "fornecedor oculto".
+  "🙈 Fornecedores ocultos (N)" lista todos e traz de volta.
+- O `radar-nucleo.js` não mudou: a cópia do Apps Script continua valendo.
+
+### Preço × venda: histórico por dia
+
+Pergunta que a tela responde: a venda subiu quando o preço caiu? O app
+não guardava passado (cada importação do Radar substitui a anterior), então
+o script das coletas ganhou a etapa `historico` (`importarHistorico`):
+
+- **Preço de tabela** (tabela CARTÃO): coluna "Preço Cartão" do
+  `Compras_Radar.json`. O último preço de cada produto fica em
+  `config/histPrecos`; quando o de hoje é diferente, a mudança entra em
+  `config/histDia_AAAA-MM-DD`, campo `precos` = `{ codigo: [de, para] }`,
+  com `precosDesde` = dia da leitura anterior. Funciona sem mudar nada
+  na loja e não depende de o Radar automático estar ligado.
+- **Venda do dia:** arquivo `Vendas_Dia.json`, que o programa do
+  computador da loja precisa passar a gravar na mesma pasta do Drive
+  (`{ geradoEm, periodoIni, periodoFim, registros, colunas: [Data,
+  Codigo, Quantidade, Valor], linhas }`, só dias fechados, últimos 10
+  dias). Cada dia vira `config/histDia_AAAA-MM-DD`, campo `vendas` =
+  `{ codigo: [quantidade, valor] }`. Cada dia é regravado inteiro: dia
+  perdido se conserta sozinho. Dia do período sem linha é dia sem venda
+  (`{}`), diferente de dia sem dado (campo ausente). O mesmo arquivo com
+  até 400 dias carrega o passado. O pedido para quem cuida do programa
+  da loja está em `amostras/pedido-vendas-dia.txt`.
+- `simularHistorico` não grava: diz as colunas que leu e o que faria.
+
+A tela (`#PrecoVenda`, botão "📈 Preço × venda") lista cada mudança de
+preço com a venda por dia antes e depois (7, 14 ou 28 dias de cada
+lado), a variação na quantidade e no faturamento, e uma leitura ("preço
+caiu, venda subiu"). O card de baixo mostra um produto semana a semana,
+com o preço praticado (valor ÷ quantidade), e serve também para produto
+sem mudança de tabela. As regras estão no cabeçalho do
+`preco-venda-nucleo.js`. Sem regra nova no Firestore: tudo mora em
+`config`, que já é leitura para quem está logado.
+
+### O que ficou de fora
+
+- **Recuperar notas antigas:** a coleta olha 10 dias para trás. Não foi
+  feito porque não houve parada maior que isso; o aviso novo mostra se
+  acontecer.
+- **Preço × venda e falta de estoque:** a comparação não sabe se o produto
+  ficou zerado em algum dos dias. Queda de venda por falta de estoque
+  aparece como "venda caiu".
 
 ---
 

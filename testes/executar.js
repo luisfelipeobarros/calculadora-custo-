@@ -4,8 +4,8 @@
 
       node testes/executar.js
 
-  Nao precisa instalar nada — so' o Node. Sao trinta e duas etapas,
-  em vinte e duas frentes (a lista canonica, com o que cada uma cobre,
+  Nao precisa instalar nada — so' o Node. Sao trinta e tres etapas,
+  em vinte e tres frentes (a lista canonica, com o que cada uma cobre,
   esta' no README, secao "Rodando os testes"):
 
   - calculo.js         — nucleo de calculo vs formula original (200 mil
@@ -84,6 +84,7 @@ const etapas = [
   ['DANFE simplificado', 'danfe.js', []],
   ['Fiscal (NCM & ST)', 'fiscal.js', []],
   ['Radar de estoque e compras', 'radar.js', []],
+  ['Preco x venda (historico por dia)', 'preco-venda.js', []],
   ['Concorrentes em lote (planilha)', 'concorrentes.js', []],
   ['Assistencias e reclamacoes', 'assistencias.js', []],
   ['Etiquetas de produto em transito', 'etiquetas.js', []],

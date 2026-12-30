@@ -4,8 +4,8 @@
     "hash": "0b487952f9d26585"
   },
   "app-shared.js": {
-    "v": 35,
-    "hash": "782a5c8661ced8d1"
+    "v": 36,
+    "hash": "5faae91c98f906a2"
   },
   "assistencias-nucleo.js": {
     "v": 9,
@@ -50,6 +50,10 @@
   "painel-nucleo.js": {
     "v": 6,
     "hash": "371eb5374cdfe048"
+  },
+  "preco-venda-nucleo.js": {
+    "v": 1,
+    "hash": "eb70dfbf884c5423"
   },
   "radar-nucleo.js": {
     "v": 14,

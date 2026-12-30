@@ -719,6 +719,68 @@ eqRec('nota vinculada sem documento carregado nao vira "recebida"',
        /reforcos\.forEach\(l => \{ delete radarReforco\[l\.codigo\]; \}\)/.test(ix)], [true, true]);
   }
 
+  // ── Fornecedores ocultos no Radar ──
+  {
+    const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const separarOcultos = new Function(extrair('separarOcultosDoRadar') + '\nreturn separarOcultosDoRadar;')();
+    const separar = new Function('R', extrair('separarForaDaAba') + '\nreturn separarForaDaAba;')(RN);
+    const L = (codigo, nome, forn, flags) => ({ codigo: codigo, nome: nome, fornecedor: forn, ean: '', flags: flags || {}, sugestao: flags && flags.comprar ? 5 : 0, valorSugestao: flags && flags.comprar ? 50 : 0, vendas: 0, coberturaDias: null });
+    const linhas = [L('1', 'PORC B GAUDI', 'ALMEIDA', { comprar: true }), L('2', 'PORC C GAUDI', 'Cerâmica Antiga', { comprar: true }),
+      L('3', 'PORC A GAUDI', 'CERAMICA ANTIGA', {}), L('4', 'PREGO', '', { comprar: true }), L('5', 'ARGAMASSA', 'OUTRO', {})];
+    const cods = (a) => a.map(l => l.codigo);
+    const p = separarOcultos(linhas, ['ceramica antiga', ''], norm);
+    eqRec('Radar: fornecedor oculto sai da lista sem depender de acento ou maiuscula; produto sem fornecedor nunca e oculto',
+      [cods(p.visiveis), cods(p.ocultas)], [['1', '4', '5'], ['2', '3']]);
+    eqRec('Radar: sem lista de ocultos (ou lista vazia) nada muda',
+      [cods(separarOcultos(linhas, undefined, norm).visiveis), separarOcultos(linhas, [], norm).ocultas.length, separarOcultos(null, ['x'], norm).visiveis.length],
+      [['1', '2', '3', '4', '5'], 0, 0]);
+    eqRec('Radar: os contadores (Comprar e o valor) nao contam fornecedor oculto',
+      [RN.contar(linhas).comprar, RN.contar(p.visiveis).comprar], [3, 2]);
+    const semBusca = separar(p.visiveis, 'comprar', [], true, 200, p.ocultas);
+    eqRec('Radar: sem busca, produto de fornecedor oculto nao aparece em aba nenhuma',
+      [cods(semBusca.lista).sort(), semBusca.fora.length, cods(separar(p.visiveis, 'todos', [], true, 200, p.ocultas).lista).sort()], [['1', '4'], 0, ['1', '4', '5']]);
+    const busca = separar(p.visiveis, 'comprar', ['gaudi'], true, 200, p.ocultas);
+    eqRec('Radar: a busca ainda acha o produto de fornecedor oculto (consulta de estoque), fora da aba e em ordem de nome',
+      [cods(busca.lista), cods(busca.visiveis)], [['1'], ['3', '2']]);
+    eqRec('Radar: na aba Todos a busca tambem traz os ocultos como "fora da aba"',
+      [cods(separar(p.visiveis, 'todos', ['gaudi'], false, 200, p.ocultas).fora), separar(p.visiveis, 'todos', ['gaudi'], false, 200).fora.length], [['3', '2'], 0]);
+    eqRec('Radar: tela, contadores e Excel usam a lista sem os ocultos; a gravacao nao apaga a escolha de outro usuario',
+      [/const c = R\.contar\(partesDoRadar\(\)\.visiveis\);/.test(ix),
+       /R\.filtrar\(partesDoRadar\(\)\.visiveis, \{ aba: radarAba, termos: App\.termosDaBusca\(\$\('buscaRadar'\)\) \}\)/.test(ix),
+       /separarForaDaAba\(p\.visiveis, radarAba, App\.termosDaBusca\(\$\('buscaRadar'\)\), radarVerFora, RD_MAX_FORA, p\.ocultas\)/.test(ix),
+       /fornecedoresOcultos: ocultar \? FV\.arrayUnion\.apply\(FV, alvo\) : FV\.arrayRemove\.apply\(FV, alvo\) \}, \{ merge: true \}/.test(ix)],
+      [true, true, true, true]);
+  }
+
+  // ── Preco x venda: busca de produto e ligacao da tela ──
+  {
+    const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const achar = new Function(extrair('acharProdutosPv') + '\nreturn acharProdutosPv;')();
+    const prods = { '10': { n: 'PORCELANATO GAUDÍ 60X60' }, '100': { n: 'ARGAMASSA AC3' }, '7': { n: 'PORCELANATO ALFA 10' }, '8': {} };
+    eqRec('Preco x venda: codigo exato vem primeiro; depois todas as palavras no nome, sem acento, em ordem de nome',
+      [achar(prods, '10', norm, 12), achar(prods, 'gaudi porcelanato', norm, 12), achar(prods, 'porcelanato', norm, 12), achar(prods, 'porcelanato', norm, 1)],
+      [['10', '100', '7'], ['10'], ['7', '10'], ['7']]);
+    eqRec('Preco x venda: texto vazio, lista vazia ou sem produtos nao quebra', [achar(prods, '  ', norm, 12), achar(null, 'x', norm, 12), achar({}, 'x', norm, 12)], [[], [], []]);
+    eqRec('Preco x venda: a tela le so o periodo pedido de config/histDia_*, e os precos atuais de config/histPrecos',
+      [/collection\('config'\)\.where\(id, '>=', 'histDia_' \+ ini\)\.where\(id, '<=', 'histDia_' \+ hoje\)\.get\(\)/.test(ix),
+       /collection\('config'\)\.doc\('histPrecos'\)\.get\(\)/.test(ix), /PrecoVenda: 'viewPrecoVenda'/.test(ix), /id="viewPrecoVenda"/.test(ix),
+       /<script src="preco-venda-nucleo\.js\?v=\d+"><\/script>/.test(ix)], [true, true, true, true, true]);
+    eqRec('Preco x venda: toda leitura do nucleo tem grupo na tela (nenhuma mudanca some dos contadores)',
+      (() => { const PVN = require(path.join(raiz, 'preco-venda-nucleo.js')); const m = /const PV_GRUPOS = \[(.*?)\];/.exec(ix);
+        return Object.keys(PVN.LEITURAS).filter(k => !new RegExp("'" + k + "'").test(m ? m[1] : '')); })(), []);
+  }
+
+  // ── Coleta parada e nota cancelada pelo fornecedor ──
+  {
+    const cn = fs.readFileSync(path.resolve(__dirname, '..', 'controle-notas.html'), 'utf8');
+    eqRec('aviso de coleta parada: as duas telas leem config/coletasStatus depois do login, sem abrir janela de login pelo relogio',
+      [/await App\.exigirLogin\(\);\s+vigiarColetas\(\);/.test(ix), /prontoParaEscutar = true;\s+vigiarColetas\(\);/.test(cn),
+       /App\.vigiarColetas\(\(\) => firestoreDb\s+\? firestoreDb\.collection\('config'\)\.doc\('coletasStatus'\)\.get\(\)/.test(ix),
+       /return db\.collection\('config'\)\.doc\('coletasStatus'\)\.get\(\)/.test(cn)], [true, true, true, true]);
+    eqRec('nota cancelada pelo fornecedor: as telas dizem quem cancelou',
+      [/fmtData\(n\.canceladaEm\) \+ htmlOrigemCancelamento\(n\)/.test(cn), /info\.canceladaOrigem === 'fornecedor' \? ' pelo fornecedor'/.test(ix)], [true, true]);
+  }
+
   // ── 9) Catalogo do Etiquetas grande demais ──
   {
     const grande = new Function('LIMITE_CATALOGO_ETQ', extrair('catalogoEtqGrandeDemais') + '\nreturn catalogoEtqGrandeDemais;')(900000);

@@ -1084,6 +1084,59 @@ assincrono('gravarCarimbado: grava com carimbo e se ajusta as regras que estiver
     [/<img|<b>/.test(App.seloFrete(xss)), /<img|<b>/.test(App.linhaFrete(xss))], [false, false]);
 })();
 
+// --- Situacao das coletas automaticas (aviso no topo das telas) ---
+(function () {
+  // Hora de Pernambuco (UTC-3) -> instante. 30/12/2026 e' quarta.
+  const pe = (dia, h, m) => Date.UTC(2026, 11, dia, h + 3, m || 0);
+  conferir('minutosDeColeta: sabado 18h30 ate segunda 7h20 sao 50 minutos de janela (domingo e madrugada nao contam)',
+    App.minutosDeColeta(pe(26, 18, 30), pe(28, 7, 20)), 50);
+  conferir('minutosDeColeta: dentro do dia conta corrido; de tras para frente e 0',
+    [App.minutosDeColeta(pe(30, 10), pe(30, 12)), App.minutosDeColeta(pe(30, 12), pe(30, 10)), App.minutosDeColeta(pe(30, 20), pe(30, 23))], [120, 0, 0]);
+
+  const agora = pe(30, 12);
+  const st = (etapas, rodouEm) => ({ rodouEm: rodouEm || pe(30, 11, 40), etapas: etapas || {} });
+  conferir('avisosDasColetas: sem documento, ou script antigo que ainda nao grava a situacao, nao avisa nada',
+    [App.avisosDasColetas(null, agora), App.avisosDasColetas({}, agora), App.avisosDasColetas({ etapas: { notas: { nivel: 'erro' } } }, agora)], [[], [], []]);
+  conferir('avisosDasColetas: tudo ok e rodando nao mostra nada',
+    App.avisosDasColetas(st({ notas: { nivel: 'ok', texto: 'x', em: pe(30, 11, 40), desde: pe(30, 8) } }), agora), []);
+
+  const parada = App.avisosDasColetas(st({ notas: { nivel: 'erro', texto: 'velho', em: pe(30, 9), desde: pe(30, 9) } }, pe(30, 9)), agora);
+  conferir('avisosDasColetas: 3 horas de janela sem rodar e UM aviso de parada, com a hora da ultima execucao',
+    [parada.length, parada[0].id, parada[0].nivel, /30\/12 às 09:00/.test(parada[0].titulo)], [1, 'parada', 'erro', true]);
+  conferir('avisosDasColetas: segunda 7h20 depois de rodar sabado 18h30 nao e parada',
+    App.avisosDasColetas(st({}, pe(26, 18, 30)), pe(28, 7, 20)), []);
+  conferir('avisosDasColetas: no limite (100 minutos) ainda nao e parada; passou, e',
+    [App.avisosDasColetas(st({}, pe(30, 10, 20)), agora).length, App.avisosDasColetas(st({}, pe(30, 10, 19)), agora).length], [0, 1]);
+
+  const erro = App.avisosDasColetas(st({ notas: { nivel: 'erro', texto: 'Credencial recusada (401)', em: pe(30, 11, 40), desde: pe(30, 11, 40) } }), agora);
+  conferir('avisosDasColetas: erro de etapa aparece na hora, com o texto do script',
+    [erro.length, erro[0].id, erro[0].nivel, erro[0].detalhe, /Notas de fornecedor.*com erro desde 30\/12 às 11:40/.test(erro[0].titulo)],
+    [1, 'notas', 'erro', 'Credencial recusada (401)', true]);
+
+  const avisoNovo = st({ frete: { nivel: 'aviso', texto: 'lote recusado', em: pe(30, 11, 40), desde: pe(30, 11, 10) } });
+  const avisoVelho = st({ frete: { nivel: 'aviso', texto: 'lote recusado', em: pe(30, 11, 40), desde: pe(30, 10, 10) } });
+  conferir('avisosDasColetas: aviso de nota/frete so aparece se durar 1 hora (um lote recusado uma vez nao vira faixa)',
+    [App.avisosDasColetas(avisoNovo, agora).length, App.avisosDasColetas(avisoVelho, agora).map(a => a.id + ':' + a.nivel)], [0, ['frete:aviso']]);
+  conferir('avisosDasColetas: aviso do Radar e das entradas aparece na hora (o script ja esperou antes de reclamar)',
+    App.avisosDasColetas(st({ radar: { nivel: 'aviso', texto: 'relatorio de hoje nao chegou', em: pe(30, 11, 40), desde: pe(30, 11, 40) },
+      entradas: { nivel: 'aviso', texto: 'arquivo parado', em: pe(30, 11, 40), desde: pe(30, 11, 40) } }), agora).map(a => a.id), ['radar', 'entradas']);
+  conferir('avisosDasColetas: situacao de etapa que nao roda ha mais de 4 horas de janela nao e mais noticia',
+    App.avisosDasColetas(st({ nfse: { nivel: 'erro', texto: 'antigo', em: pe(29, 17), desde: pe(29, 17) } }), agora), []);
+  conferir('avisosDasColetas: etapas saem na ordem fixa e nivel desconhecido e ignorado',
+    App.avisosDasColetas(st({ frete: { nivel: 'erro', texto: 'a', em: pe(30, 11, 40) }, notas: { nivel: 'erro', texto: 'b', em: pe(30, 11, 40) },
+      radar: { nivel: 'outro', texto: 'c', em: pe(30, 11, 40) } }), agora).map(a => a.id), ['notas', 'frete']);
+
+  // A faixa: o texto vem de mensagem de erro de terceiro, entao entra por
+  // textContent (nunca innerHTML). O DOM de teste nao desenha: confere o
+  // que a funcao devolve e que o codigo nao monta HTML com o texto.
+  const faixa = App.mostrarAvisosColetas([{ id: 'notas', nivel: 'erro', titulo: 'Notas <b>x</b>', detalhe: '<img src=x onerror=alert(1)>' }]);
+  const fonteFaixa = String(App.mostrarAvisosColetas);
+  conferir('mostrarAvisosColetas: devolve a faixa (role alert) e nao usa innerHTML',
+    [!!faixa, faixa && faixa.id, /innerHTML/.test(fonteFaixa), /t\.textContent = /.test(fonteFaixa) && /tx\.textContent = a\.detalhe/.test(fonteFaixa)],
+    [true, 'coletasAviso', false, true]);
+  conferir('mostrarAvisosColetas: sem avisos nao cria faixa', [App.mostrarAvisosColetas([]), App.mostrarAvisosColetas(null)], [null, null]);
+})();
+
 // E o confirmar nao pode voltar a aceitar inputDate por engano.
 conferir('confirmar nao tem mais inputDate',
   /inputDate/.test(fs.readFileSync(path.resolve(__dirname, '..', 'app-shared.js'), 'utf8')), false);
