@@ -351,6 +351,28 @@ rota, ICMS, frete por unidade e as transportadoras da rota). Hoje aparecem
 na aba **A importar** do Controle de Notas e na **NF-e Emitidas** da
 Calculadora.
 
+## Dashboard: mês em andamento, metas e "Hoje na loja" (31/12/2026)
+
+- **Mês em andamento** (`mesEmAndamento`, `baseComparavel`): a planilha é
+  atualizada toda manhã. Enquanto o mês não fecha, ele é comparado só com a
+  parte proporcional do mesmo mês do ano anterior, pelos dias de venda
+  (segunda a sábado, menos os dias em que a loja fecha: `diasFechados`).
+  "Fechou com" e "melhor do ano" só valem para mês fechado.
+- **`config/dashboardLoja`**: gravado às 7h30 pelo Apps Script
+  (`lojaAtualizar`, em Painel_Vendas.gs): até que dia vão as vendas, estoque
+  de hoje, piso mês a mês e metas por categoria. Sem ele, o relatório
+  funciona e só faltam esses quadros. Nenhum desses números vai para a
+  planilha nem para o código.
+- **Estoque a preço de venda** = tabela Cartão menos 8% de custo financeiro.
+- **A pagar** = duplicatas que vencem de hoje em diante, sem nota cancelada. O
+  vencido fica de fora porque a marca de "pago" ainda não é usada no dia a dia.
+- **Piso**: estoque médio (saldo no fim de cada dia), m² vendidos e cobertura
+  (estoque médio ÷ venda do mês cheio). O saldo de cada dia é refeito a partir
+  dos movimentos do Shop9 (`Estoque_Dias.json`).
+- **Destaques**: "Outros" não disputa alta nem queda; fornecedor com menos de
+  1% da base conta como começando; a queda olha quem era relevante no ano
+  passado; e entram a margem do ano e quem mais ganhou ou perdeu margem.
+
 ## O preço de venda mora em um lugar só
 
 O preço de venda de um produto fica em **Produtos salvos**

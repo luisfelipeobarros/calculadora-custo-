@@ -67,7 +67,9 @@
        em cima, fornecedores + combo embaixo — os quatro blocos se
        encontram num cruzamento so' (alinhado, como no Power BI). */
     .grade{ display:grid; grid-template-columns:minmax(360px, 5fr) 7fr; gap:14px;
-      grid-template-areas: "tabcat partcat" "tabforn combomes" "pizza cresc" "vxp vxp" "destaques destaques"; }
+      grid-template-areas: "meta meta" "tabcat partcat" "tabforn combomes" "pizza cresc" "piso piso" "vxp vxp" "destaques destaques"; }
+    .bloco.b-meta{ grid-area:meta; }
+    .bloco.b-piso{ grid-area:piso; }
     .bloco.b-destaques{ grid-area:destaques; }
     .bloco.b-vxp{ grid-area:vxp; }
     .bloco.b-tabcat{ grid-area:tabcat; }
@@ -92,7 +94,29 @@
   /* Ordem de empilhamento no celular (pedida no layout) */
   .b-combomes{ order:1; } .b-partcat{ order:2; }
   .b-tabcat{ order:3; } .b-tabforn{ order:4; } .b-pizza{ order:5; } .b-cresc{ order:6; }
-  .b-vxp{ order:7; } .b-destaques{ order:8; }
+  .b-meta{ order:0; } .b-piso{ order:7; } .b-vxp{ order:8; } .b-destaques{ order:9; }
+  .b-piso .grafico-caixa{ height:300px; }
+  /* ── Hoje na loja: branco, para não se confundir com os cartões
+     amarelos, que mudam com os filtros. ── */
+  .hoje{ margin-top:10px; border:2px solid var(--preto); padding:8px 10px 10px; }
+  .hoje-titulo{ font-family:'Barlow Condensed', sans-serif; font-weight:800; font-size:16px; text-transform:uppercase; margin-bottom:6px; }
+  .hoje-titulo span{ font-family:'IBM Plex Sans', sans-serif; font-weight:400; font-size:12px; text-transform:none; color:var(--cinza); margin-left:6px; }
+  .hoje-cards{ display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
+  @media (min-width:760px){ .hoje-cards{ grid-template-columns:repeat(4, 1fr); } }
+  .card-hoje{ border-left:4px solid var(--azul); padding:0 0 0 9px; min-width:0; }
+  .card-hoje .rotulo{ display:block; font-family:'Barlow Condensed', sans-serif; font-weight:700; font-size:14px; text-transform:uppercase; }
+  .card-hoje .valor{ display:block; font-family:'Barlow Condensed', sans-serif; font-weight:800; font-size:clamp(20px, 5.4vw, 28px); line-height:1.15; white-space:nowrap; }
+  .card-hoje .sub{ display:block; font-size:12px; line-height:1.3; color:var(--cinza); }
+  /* ── Meta × realizado ── */
+  .meta-linha{ padding:8px 0; border-bottom:1px solid var(--linha); }
+  .meta-linha:last-child{ border-bottom:none; }
+  .meta-topo{ display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:14px; }
+  .meta-topo b{ font-variant-numeric:tabular-nums; }
+  .meta-barra{ position:relative; height:16px; background:#eee; margin:5px 0 3px; }
+  .meta-barra i{ position:absolute; inset:0 auto 0 0; background:var(--azul); }
+  .meta-barra i.bom{ background:#2E9E5B; } .meta-barra i.ruim{ background:var(--vermelho); }
+  .meta-barra u{ position:absolute; top:-3px; bottom:-3px; width:3px; background:var(--preto); }
+  .meta-nota{ font-size:12.5px; color:var(--cinza); }
   .vxp-pos{ color:#1e7e34; font-weight:700; }
   .vxp-neg{ color:var(--vermelho); font-weight:700; }
   .vxp-login{ max-width:340px; margin:12px auto; display:flex; flex-direction:column; gap:8px; }
@@ -182,6 +206,18 @@
     </div>
   </div>
 
+  <!-- Situação de HOJE (31/12/2026): dívida e estoque. Fica fora dos
+       filtros de propósito: não existe "estoque de março" aqui. -->
+  <div class="hoje" id="hojeLoja" style="display:none;">
+    <div class="hoje-titulo">Hoje na loja <span id="hojeSub"></span></div>
+    <div class="hoje-cards">
+      <div class="card-hoje"><span class="rotulo">A pagar a fornecedores</span><span class="valor" id="hjPagar">…</span><span class="sub" id="hjPagarSub"></span></div>
+      <div class="card-hoje"><span class="rotulo">Estoque a preço de venda</span><span class="valor" id="hjVenda">—</span><span class="sub">tabela Cartão menos 8% de custo financeiro</span></div>
+      <div class="card-hoje"><span class="rotulo">Estoque ao custo</span><span class="valor" id="hjCusto">—</span><span class="sub">preço da última nota, sem ST e frete</span></div>
+      <div class="card-hoje"><span class="rotulo">Piso em estoque</span><span class="valor" id="hjPiso">—</span><span class="sub" id="hjPisoSub"></span></div>
+    </div>
+  </div>
+
   <div class="filtros">
     <div class="filtro-ano" id="filtroAno" role="group" aria-label="Ano"></div>
     <label class="sr-oculto" for="filtroMes">Mês</label>
@@ -192,13 +228,18 @@
     <select id="filtroCat"></select>
     <button type="button" class="btn-limpar" id="limparFiltrosBtn" style="display:none;">✕ Limpar</button>
   </div>
-  <!-- Até onde os dados vão (a planilha é atualizada uma vez por mês):
-       sem isto, quem abre em setembro acha que setembro está incluído. -->
+  <!-- Até onde os dados vão: a planilha é atualizada toda manhã, com as
+       vendas até o dia anterior. -->
   <div class="sub-periodo" id="dadosAte" style="display:none; margin:-2px 0 8px;"></div>
 
   <div class="estado" id="estadoCarga">Carregando dados da planilha...</div>
 
   <div class="grade" id="conteudoDash" style="display:none;">
+    <div class="bloco b-meta" id="blocoMeta" style="display:none;">
+      <h2>Meta × realizado</h2>
+      <span class="sub-periodo" id="metaSub"></span>
+      <div id="metaConteudo"></div>
+    </div>
     <div class="bloco b-tabcat">
       <h2>Por categoria</h2>
       <div class="rolagem" id="tabelaCategoria"></div>
@@ -241,6 +282,12 @@
       <span class="sub-periodo" id="crescAcumulado" style="display:none; font-weight:700;"></span>
       <div class="grafico-caixa"><canvas id="gCrescAnual"></canvas></div>
       <div class="estado" id="crescVazio" style="display:none; padding:24px;"></div>
+    </div>
+    <div class="bloco b-piso">
+      <h2>Piso: estoque médio × m² vendidos</h2>
+      <span class="sub-periodo" id="pisoSub"></span>
+      <div class="grafico-caixa" id="pisoCaixa"><canvas id="gPiso"></canvas></div>
+      <div class="estado" id="pisoVazio" style="display:none; padding:24px;"></div>
     </div>
     <div class="bloco b-vxp">
       <h2>Vendas × Compras × Títulos</h2>
@@ -581,91 +628,224 @@
     return itens.sort((x, y) => y.atual - x.atual);
   }
 
+  // ── Mês em andamento (31/12/2026) ──
+  // A planilha passou a ser atualizada todo dia: o último mês quase
+  // sempre está pela metade. Comparado com o mês cheio do ano passado,
+  // todo dia 2 mostrava uma queda de 95% que não existe. Dia de venda =
+  // segunda a sábado, menos os dias em que a loja fecha; os feriados
+  // são os que fecham com os "dias de venda" da aba Metas 2027.
+  function diasFechados(ano){
+    const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100, d = Math.floor(b / 4), e = b % 4;
+    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const pascoa = Date.UTC(ano, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
+    const movel = (n) => new Date(pascoa + n * 864e5).toISOString().slice(5, 10);
+    return ['01-01', '05-01', '06-24', '09-07', '10-12', '12-25', movel(-48), movel(-47), movel(-2)];
+  }
+  function diasDeVenda(ano, mes, ateDia){
+    const fim = new Date(Date.UTC(ano, mes, 0)).getUTCDate(), fechado = new Set(diasFechados(ano));
+    let n = 0;
+    for(let d = 1; d <= Math.min(fim, ateDia == null ? fim : ateDia); d++){
+      const t = new Date(Date.UTC(ano, mes - 1, d));
+      if(t.getUTCDay() !== 0 && !fechado.has(t.toISOString().slice(5, 10))) n++;
+    }
+    return n;
+  }
+  // { ano, mes, dia, dias, total, fracao } do mês pela metade, ou null.
+  // vendasAte ('aaaa-mm-dd') vem do script; sem ele, o último mês da
+  // planilha só está aberto se for o mês do calendário, até ontem.
+  function mesEmAndamento(linhas, vendasAte, hoje){
+    let ano = 0, mes = 0;
+    linhas.forEach(l => { if(l.faturamento > 0 && (l.ano > ano || (l.ano === ano && l.mes > mes))){ ano = l.ano; mes = l.mes; } });
+    if(!ano) return null;
+    const chave = ano + '-' + String(mes).padStart(2, '0');
+    let dia;
+    if(vendasAte && vendasAte.slice(0, 7) === chave) dia = Number(vendasAte.slice(8, 10));
+    else if(!vendasAte && hoje.slice(0, 7) === chave) dia = Number(hoje.slice(8, 10)) - 1;
+    else return null;
+    const total = diasDeVenda(ano, mes), dias = diasDeVenda(ano, mes, dia);
+    return dias >= total ? null : { ano, mes, dia, dias, total, fracao: total ? dias / total : 0 };
+  }
+  // As linhas para COMPARAR com o ano anterior: o mesmo mês do ano
+  // passado entra só na parte proporcional aos dias já vendidos. Quem
+  // mostra o valor do ano passado usa as linhas originais.
+  function baseComparavel(linhas, and){
+    if(!and) return linhas;
+    return linhas.map(l => (l.ano === and.ano - 1 && l.mes === and.mes)
+      ? Object.assign({}, l, { quantidade: l.quantidade * and.fracao, faturamento: l.faturamento * and.fracao, lucro: l.lucro * and.fracao }) : l);
+  }
+
+  // ── Metas ── linhas { ano, mes, categoria, fat, lucro }. Soma as
+  // metas de um mês (ou do ano até o último mês com venda); o mês em
+  // andamento entra inteiro em `fat` e proporcional em `ate`.
+  function metaDoPeriodo(metas, ano, meses, categoria, and){
+    const nc = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const alvo = new Set(meses), r = { fat: 0, lucro: 0, ate: 0 };
+    (metas || []).forEach(m => {
+      if(m.ano !== ano || !alvo.has(m.mes) || (categoria && nc(m.categoria) !== nc(categoria))) return;
+      const f = and && and.ano === ano && and.mes === m.mes ? and.fracao : 1;
+      r.fat += m.fat; r.lucro += m.lucro; r.ate += m.fat * f;
+    });
+    return r.fat > 0 ? Object.assign(r, { margem: r.lucro / r.fat }) : null;
+  }
+
+  // ── A pagar ── o que vence de HOJE em diante, sem nota cancelada.
+  // O que já venceu fica de fora de propósito (Felipe, 31/12/2026): a
+  // marca de "pago" não está sendo usada, e o vencido em aberto é quase
+  // todo título já pago.
+  function aPagarFornecedores(duplicatas, notas, hoje, em30){
+    const canceladas = new Set((notas || []).filter(n => n.status === 'cancelada').map(n => n.id));
+    const r = { total: 0, em30: 0, titulos: 0 };
+    (duplicatas || []).forEach(d => {
+      if(d.pago === true || !(d.vencimento >= hoje) || canceladas.has(d.chaveAcesso)) return;
+      r.titulos++; r.total += Number(d.valor) || 0;
+      if(d.vencimento <= em30) r.em30 += Number(d.valor) || 0;
+    });
+    return r;
+  }
+
+  // ── Piso ── estoque médio, m² vendidos e cobertura de cada mês.
+  // Cobertura = por quantos meses o estoque médio dura no ritmo de
+  // venda do próprio mês (o mês em andamento é levado ao mês cheio).
+  function seriePiso(pisoMeses, ano){
+    const media = [], vendido = [], cobertura = [];
+    for(let m = 1; m <= 12; m++){
+      const x = (pisoMeses || {})[ano + '-' + String(m).padStart(2, '0')];
+      const ok = x && x.media > 0;
+      media.push(ok ? x.media : null); vendido.push(ok ? x.vendido : null);
+      const total = diasDeVenda(ano, m), dias = ok ? diasDeVenda(ano, m, x.ateDia) : 0;
+      cobertura.push(ok && x.vendido > 0 && dias > 0 ? x.media / (x.vendido / dias * total) : null);
+    }
+    return { media, vendido, cobertura, tem: media.some(v => v != null) };
+  }
+
   // Destaques automáticos: achados calculados por REGRA (sem IA) sobre
   // o ano selecionado — o último mês, o acumulado comparável e os
   // desvios que merecem atenção. Devolve dados estruturados; quem
   // escreve o texto é a tela. Cada regra só entra quando há base:
   // nada de destaque inventado sobre dado que não existe.
-  function destaquesAutomaticos(linhas, ano){
+  //
+  // opc.andamento: o mês pela metade (mesEmAndamento). Ele ganha a linha
+  // própria, com a projeção; "fechou com" e recorde só valem para mês
+  // fechado, e o crescimento compara a parte proporcional do ano passado.
+  // "Outros" não disputa maior alta/queda: em 2026 saíram dele Pias,
+  // Ferramentas, Hidráulico e outras, e a "queda" era só a mudança de nome.
+  function destaquesAutomaticos(linhas, ano, opc){
     const out = [];
+    const and = opc && opc.andamento && opc.andamento.ano === ano ? opc.andamento : null;
+    const base = baseComparavel(linhas, and);
     const doAno = linhas.filter(l => l.ano === ano);
     const meses = [...new Set(doAno.filter(l => l.faturamento > 0).map(l => l.mes))].sort((a, b) => a - b);
     if(!meses.length) return out;
-    const ult = meses[meses.length - 1];
+    const kDe = (a, m) => resumoKpis(linhas.filter(l => l.ano === a && l.mes === m));
 
-    // 1) O último mês: a linha de fechamento e, para cada base de
-    // comparação (mês anterior e mesmo mês do ano anterior), a
+    // 0) O mês em andamento, com a projeção pelo ritmo e a meta dele.
+    if(and){
+      const k = kDe(ano, and.mes);
+      out.push({ tipo: 'andamento', mes: and.mes, dia: and.dia, dias: and.dias, total: and.total, fat: k.faturamento, margem: k.margem,
+        projecao: and.dias >= 3 ? k.faturamento / and.fracao : null, meta: metaDoPeriodo(opc.metas, ano, [and.mes], null, and) });
+    }
+
+    // 1) O último mês FECHADO: a linha de fechamento e, para cada base
+    // de comparação (mês anterior e mesmo mês do ano anterior), a
     // variação do faturamento E a do lucro bruto lado a lado, com as
     // margens de/para — é o par que revela o movimento da margem
-    // (venda caiu 20% mas lucro caiu 5%? a margem SUBIU).
-    const kUlt = resumoKpis(doAno.filter(l => l.mes === ult));
-    const mesAnt = meses.length > 1 ? meses[meses.length - 2] : null;
-    const kAnt = mesAnt ? resumoKpis(doAno.filter(l => l.mes === mesAnt)) : null;
-    const kAnoAnt = resumoKpis(linhas.filter(l => l.ano === ano - 1 && l.mes === ult));
-    out.push({ tipo: 'mes', mes: ult, fat: kUlt.faturamento, margem: kUlt.margem });
-    const comparar = (contra, kBase, mesBase, anoBase) => {
-      if(!kBase || !(kBase.faturamento > 0)) return;
-      out.push({ tipo: 'comparaMes', contra, mesBase, anoBase,
-        fatVar: kUlt.faturamento / kBase.faturamento - 1,
-        lucroVar: kBase.lucro > 0 ? kUlt.lucro / kBase.lucro - 1 : null,
-        margemDe: kBase.margem, margemPara: kUlt.margem });
-    };
-    comparar('mesAnterior', kAnt, mesAnt, ano);
-    comparar('anoAnterior', kAnoAnt, ult, ano - 1);
+    // (venda caiu 20% mas lucro caiu 5%? a margem SUBIU). Em janeiro
+    // ainda aberto, o último fechado é dezembro do ano anterior.
+    const fechados = meses.filter(m => !and || m !== and.mes);
+    const ultAno = fechados.length ? ano : ano - 1, ult = fechados.length ? fechados[fechados.length - 1] : 12;
+    const kUlt = kDe(ultAno, ult);
+    if(kUlt.faturamento > 0){
+      out.push({ tipo: 'mes', mes: ult, ano: ultAno, fat: kUlt.faturamento, margem: kUlt.margem });
+      const comparar = (contra, mesBase, anoBase) => {
+        const kBase = kDe(anoBase, mesBase);
+        if(!(kBase.faturamento > 0)) return;
+        out.push({ tipo: 'comparaMes', contra, mesBase, anoBase,
+          fatVar: kUlt.faturamento / kBase.faturamento - 1,
+          lucroVar: kBase.lucro > 0 ? kUlt.lucro / kBase.lucro - 1 : null,
+          margemDe: kBase.margem, margemPara: kUlt.margem });
+      };
+      if(fechados.length > 1) comparar('mesAnterior', fechados[fechados.length - 2], ano);
+      else comparar('mesAnterior', ult === 1 ? 12 : ult - 1, ult === 1 ? ultAno - 1 : ultAno);
+      comparar('anoAnterior', ult, ultAno - 1);
+    }
 
-    // 2) Recorde do ano (só vale a pena dizer com 2+ meses).
-    if(meses.length > 1){
-      let recMes = meses[0], recFat = -1;
-      meses.forEach(m => {
-        const f = resumoKpis(doAno.filter(l => l.mes === m)).faturamento;
+    // 2) Recorde do ano (só vale a pena dizer com 2+ meses fechados).
+    if(fechados.length > 1){
+      let recMes = fechados[0], recFat = -1;
+      fechados.forEach(m => {
+        const f = kDe(ano, m).faturamento;
         if(f > recFat){ recFat = f; recMes = m; }
       });
       out.push({ tipo: 'recorde', mes: recMes, fat: recFat, ehUltimo: recMes === ult });
     }
 
-    // 3) Maior alta e maior queda por categoria no período comparável.
-    const cCat = crescimentoAnual(linhas, ano, 'categoria', null);
+    // Só com meia dúzia de dias no ano, qualquer variação é ruído.
+    const cedo = !!and && !fechados.length && and.dias < 6;
+
+    // 3) A margem do ano contra a do mesmo período do ano anterior, e o
+    // fornecedor que mais tirou lucro por ter ficado com margem menor.
+    const mesesSet = new Set(meses);
+    const kAno = resumoKpis(doAno), kAnt = resumoKpis(base.filter(l => l.ano === ano - 1 && mesesSet.has(l.mes)));
+    if(!cedo && kAno.margem != null && kAnt.margem != null){
+      out.push({ tipo: 'margemAno', de: kAnt.margem, para: kAno.margem, anoBase: ano - 1 });
+      const antes = new Map(agruparPor(base.filter(l => l.ano === ano - 1 && mesesSet.has(l.mes)), 'fornecedor').lista.map(x => [x.nome, x]));
+      const perdas = agruparPor(doAno, 'fornecedor').lista.map(x => {
+        const y = antes.get(x.nome);
+        return y && y.margem != null && x.margem != null && x.faturamento >= kAno.faturamento * 0.03 && y.faturamento >= kAnt.faturamento * 0.01
+          ? { nome: x.nome, de: y.margem, para: x.margem, efeito: (x.margem - y.margem) * x.faturamento } : null;
+      }).filter(Boolean).sort((a, b) => a.efeito - b.efeito);
+      if(perdas.length && perdas[0].efeito < 0 && perdas[0].de - perdas[0].para >= 0.005) out.push(Object.assign({ tipo: 'margemCaiu' }, perdas[0]));
+      const melhor = perdas[perdas.length - 1];
+      if(melhor && melhor.efeito > 0 && melhor.para - melhor.de >= 0.005) out.push(Object.assign({ tipo: 'margemSubiu' }, melhor));
+    }
+
+    // 4) Maior alta e maior queda por categoria no período comparável.
+    const ehOutros = (n) => /^outros$/i.test(String(n || '').trim());
+    const cCat = cedo ? { periodo: null } : crescimentoAnual(base, ano, 'categoria', null);
     if(cCat.periodo){
-      const reais = cCat.itens.filter(i => !i.novo);
+      const reais = cCat.itens.filter(i => !i.novo && !ehOutros(i.nome));
       const alta = reais.find(i => i.cresc > 0);
       const queda = reais.slice().reverse().find(i => i.cresc < 0);
       if(alta) out.push({ tipo: 'altaCategoria', nome: alta.nome, cresc: alta.cresc });
       if(queda) out.push({ tipo: 'quedaCategoria', nome: queda.nome, cresc: queda.cresc });
     }
 
-    // 4) Idem por fornecedor, só entre os RELEVANTES (>= 3% do
-    // período) — variação gigante de fornecedor minúsculo é ruído.
-    const cForn = crescimentoAnual(linhas, ano, 'fornecedor', null);
+    // 5) Idem por fornecedor, só entre os RELEVANTES: 3% do período em
+    // qualquer um dos dois anos (quem desabou deixa de ter 3% hoje, e é
+    // justamente a queda que importa). Base menor que 1% do ano passado
+    // não é crescimento, é fornecedor que estava começando.
+    const cForn = cedo ? { periodo: null } : crescimentoAnual(base, ano, 'fornecedor', null);
     if(cForn.periodo){
-      const totalAtual = cForn.itens.reduce((s, i) => s + i.atual, 0);
-      const relevantes = cForn.itens.filter(i => !i.novo && i.atual >= totalAtual * 0.03);
+      const totalAtual = cForn.itens.reduce((t, i) => t + i.atual, 0), totalAnt = cForn.itens.reduce((t, i) => t + i.anterior, 0);
+      const comecando = (i) => i.novo || i.anterior < totalAnt * 0.01;
+      const relevantes = cForn.itens.filter(i => !comecando(i) && !ehOutros(i.nome) && (i.atual >= totalAtual * 0.03 || i.anterior >= totalAnt * 0.03));
       const alta = relevantes.find(i => i.cresc > 0);
       const queda = relevantes.slice().reverse().find(i => i.cresc < 0);
       if(alta) out.push({ tipo: 'altaFornecedor', nome: alta.nome, cresc: alta.cresc });
-      if(queda) out.push({ tipo: 'quedaFornecedor', nome: queda.nome, cresc: queda.cresc });
+      if(queda) out.push({ tipo: 'quedaFornecedor', nome: queda.nome, cresc: queda.cresc, de: queda.anterior, para: queda.atual });
 
-      // 5) Fornecedores novos com participação que importa (>= 2%).
-      const novos = cForn.itens.filter(i => i.novo && i.atual >= totalAtual * 0.02).map(i => i.nome);
+      // Fornecedores novos (ou quase) com participação que importa (>= 2%).
+      const novos = cForn.itens.filter(i => comecando(i) && !ehOutros(i.nome) && i.atual >= totalAtual * 0.02).map(i => i.nome);
       if(novos.length) out.push({ tipo: 'novos', nomes: novos });
     }
 
     // 6) Preço × volume: faturamento e quantidade em direções opostas
     // (até dois, os maiores) — o sinal que a tabela esconde.
-    precoVersusVolume(linhas, ano).slice(0, 2).forEach(i => {
+    if(!cedo) precoVersusVolume(base, ano).slice(0, 2).forEach(i => {
       out.push({ tipo: 'precoVolume', nome: i.nome, fatVar: i.fatVar, qtdVar: i.qtdVar });
     });
 
     // 7) O fornecedor que derruba a média: share >= 5% do ano e margem
     // 4+ pontos abaixo da geral. Entre os que se enquadram, o pior.
-    const geral = resumoKpis(doAno);
-    if(geral.faturamento > 0 && geral.margem != null){
+    if(kAno.faturamento > 0 && kAno.margem != null){
       const grupos = agruparPor(doAno, 'fornecedor').lista
-        .filter(g => g.faturamento >= geral.faturamento * 0.05 &&
-                     g.margem != null && g.margem < geral.margem - 0.04)
+        .filter(g => g.faturamento >= kAno.faturamento * 0.05 &&
+                     g.margem != null && g.margem < kAno.margem - 0.04)
         .sort((a, b) => a.margem - b.margem);
       if(grupos.length){
         out.push({ tipo: 'margemBaixa', nome: grupos[0].nome, margem: grupos[0].margem,
-          share: grupos[0].faturamento / geral.faturamento, margemGeral: geral.margem });
+          share: grupos[0].faturamento / kAno.faturamento, margemGeral: kAno.margem });
       }
     }
     return out;
@@ -695,6 +875,12 @@
   let linhasTodas = [];
   let fonteVendas = { banco: false }; // de onde vieram as vendas (rodapé)
   let anoSel = null, mesSel = 0, fornSel = '', catSel = '';
+  // config/dashboardLoja (gravado toda manhã pelo Apps Script): até que
+  // dia vão as vendas, estoque de hoje, piso mês a mês e metas.
+  let loja = null, andamento = null;
+  const andDoAno = () => andamento && andamento.ano === anoSel ? andamento : null;
+  const rotulosMes = () => MESES.map((m, i) => { const a = andDoAno(); return a && a.mes === i + 1 ? [m, 'até ' + a.dia] : m; });
+  const fmtR = (v) => 'R$ ' + (Math.abs(v) >= 1e6 ? fmtMi(v).replace(' M', ' mi') : fmtNum(v, 0));
   let ordem = { categoria: { campo: 'faturamento', desc: true },
                 fornecedor: { campo: 'faturamento', desc: true } };
   const charts = {};
@@ -784,8 +970,11 @@
 
     const mesesDoAno = linhasTodas.filter(l => l.ano === anoSel && l.faturamento > 0).map(l => l.mes);
     const ultimoMes = mesesDoAno.length ? Math.max(...mesesDoAno) : 0;
-    $('dadosAte').textContent = ultimoMes
-      ? 'Dados até ' + MESES_CHEIOS[ultimoMes - 1] + '/' + anoSel + ' — a planilha é atualizada uma vez por mês' : '';
+    const and = andDoAno();
+    $('dadosAte').textContent = !ultimoMes ? ''
+      : and ? 'Vendas até ' + and.dia + ' de ' + MESES_CHEIOS[and.mes - 1] + ' de ' + anoSel + ' (' + and.dias + ' de ' + and.total +
+          ' dias de venda do mês), atualizadas toda manhã. As comparações usam só a parte proporcional de ' + MESES_CHEIOS[and.mes - 1] + ' de ' + (anoSel - 1) + '.'
+      : 'Vendas até ' + MESES_CHEIOS[ultimoMes - 1] + ' de ' + anoSel + ', mês fechado.';
     $('dadosAte').style.display = ultimoMes ? '' : 'none';
 
     renderTabela('tabelaCategoria', agruparPor(filtradas, 'categoria'), 'categoria', 'Categoria');
@@ -794,8 +983,98 @@
     renderMensais();
     renderPizzaFornecedores();
     renderCrescimentoAnual();
+    renderHoje();
+    renderMeta(filtradas);
+    renderPiso();
     renderVxp();
     renderDestaques();
+  }
+
+  function renderHoje(){
+    $('hojeLoja').style.display = '';
+    const e = loja && loja.estoque;
+    $('hojeSub').textContent = (e ? 'estoque de ' + e.em.slice(8, 10) + '/' + e.em.slice(5, 7) + '/' + e.em.slice(0, 4) + ' às ' + e.em.slice(11, 16) + ' · ' : '') + 'não muda com os filtros';
+    $('hjVenda').textContent = e ? fmtR(e.cartao * 0.92) : '—';
+    $('hjCusto').textContent = e ? fmtR(e.custo) : '—';
+    $('hjPiso').textContent = e ? fmtNum(e.m2, 0) + ' m²' : '—';
+    $('hjPisoSub').textContent = e && e.m2Mes > 0 ? 'dura cerca de ' + fmtNum(e.m2 / e.m2Mes, 1) + ' meses, no ritmo dos últimos 90 dias' : '';
+    if(vxp.fase === 'pronto'){
+      const hoje = window.App.hojeISO();
+      const p = aPagarFornecedores(vxp.duplicatas, vxp.notas, hoje, window.App.somarDias(hoje, 30));
+      $('hjPagar').textContent = fmtR(p.total);
+      $('hjPagarSub').textContent = 'vence de hoje em diante; ' + fmtR(p.em30) + ' em 30 dias';
+    } else {
+      $('hjPagar').textContent = vxp.fase === 'erro' ? '—' : '…';
+      $('hjPagarSub').textContent = vxp.fase === 'erro' ? 'não carregou: ' + (vxp.erro || '') : '';
+    }
+  }
+
+  // Meta × realizado: o mês em foco (o filtrado, ou o último com venda)
+  // e o ano até aqui. As metas são por categoria; com fornecedor
+  // filtrado não há meta, e o bloco sai.
+  function renderMeta(){
+    const metas = (loja && loja.metas) || [], bloco = $('blocoMeta');
+    const doAno = filtrarLinhas(linhasTodas, { ano: anoSel, categoria: catSel });
+    const comVenda = [...new Set(linhasTodas.filter(l => l.ano === anoSel && l.faturamento > 0).map(l => l.mes))].sort((a, b) => a - b);
+    const mes = mesSel || comVenda[comVenda.length - 1], and = andDoAno();
+    const linhas = [];
+    if(!fornSel && comVenda.length){
+      const montar = (rotulo, meses) => {
+        const m = metaDoPeriodo(metas, anoSel, meses, catSel, and);
+        if(m) linhas.push({ rotulo, m, k: resumoKpis(doAno.filter(l => meses.includes(l.mes))), parcial: and && meses.includes(and.mes) });
+      };
+      if(mes && comVenda.includes(mes)) montar(MESES_CHEIOS[mes - 1], [mes]);
+      if(!mesSel && comVenda.length > 1) montar('ano até aqui', comVenda);
+    }
+    bloco.style.display = linhas.length ? '' : 'none';
+    if(!linhas.length) return;
+    $('metaSub').textContent = (catSel || 'Loja inteira') + (linhas.some(x => x.parcial) ? ' · o risco preto é onde a venda deveria estar hoje' : '');
+    $('metaConteudo').innerHTML = linhas.map(x => {
+      const pct = x.k.faturamento / x.m.fat, noRitmo = x.k.faturamento >= x.m.ate, dif = ((x.k.margem || 0) - x.m.margem) * 100;
+      let nota = '';
+      if(x.parcial){
+        const faltam = x.m.fat - x.k.faturamento, dias = and.total - and.dias;
+        nota = (noRitmo ? 'No ritmo da meta' : 'Abaixo do ritmo em ' + fmtR(x.m.ate - x.k.faturamento)) +
+          (faltam > 0 && dias > 0 ? '. Faltam ' + fmtR(faltam) + (x.rotulo === 'ano até aqui' ? '' : ': ' + fmtR(faltam / dias) + ' por dia de venda, em ' + dias + (dias === 1 ? ' dia' : ' dias')) : '') + '.';
+      } else nota = noRitmo ? 'Meta batida.' : 'Faltaram ' + fmtR(x.m.fat - x.k.faturamento) + '.';
+      const larg = (v) => Math.max(0, Math.min(100, v * 100)).toFixed(1) + '%';
+      return '<div class="meta-linha"><div class="meta-topo"><span><b>' + x.rotulo.charAt(0).toUpperCase() + x.rotulo.slice(1) + '</b>: ' + fmtR(x.k.faturamento) + ' de ' + fmtR(x.m.fat) + ' (<b>' + fmtPct(pct) + '</b>)</span>' +
+        '<span>Margem <b class="' + (dif >= 0 ? 'vxp-pos' : 'vxp-neg') + '">' + fmtPct(x.k.margem) + '</b> para a meta de ' + fmtPct(x.m.margem) + ' (' + (dif >= 0 ? '+' : '−') + fmtNum(Math.abs(dif), 2) + ' p.p.)</span></div>' +
+        '<div class="meta-barra"><i class="' + (noRitmo ? 'bom' : 'ruim') + '" style="width:' + larg(pct) + '"></i>' + (x.parcial ? '<u style="left:' + larg(x.m.ate / x.m.fat) + '"></u>' : '') + '</div>' +
+        '<div class="meta-nota">' + nota + '</div></div>';
+    }).join('');
+  }
+
+  function renderPiso(){
+    const r = seriePiso(loja && loja.pisoMeses, anoSel), caixa = $('pisoCaixa'), vazio = $('pisoVazio');
+    caixa.style.display = r.tem ? '' : 'none';
+    vazio.style.display = r.tem ? 'none' : '';
+    $('pisoSub').textContent = r.tem ? 'Loja inteira, não muda com fornecedor ou categoria · o número em cima é a cobertura: por quantos meses o estoque médio dura no ritmo de venda do mês' : '';
+    if(!r.tem){
+      if(charts.gPiso){ charts.gPiso.destroy(); delete charts.gPiso; }
+      vazio.textContent = loja && loja.pisoMeses ? 'Sem histórico de estoque de ' + anoSel + '.' : 'O histórico do estoque ainda não veio do Shop9. Ele chega na próxima leitura da manhã.';
+      return;
+    }
+    const mil = (v) => v == null ? '' : fmtNum(v / 1000, 0) + ' mil';
+    novoChart('gPiso', {
+      data: { labels: rotulosMes(), datasets: [
+        { type: 'line', label: 'Cobertura (meses)', data: r.cobertura, yAxisID: 'yCob', borderColor: '#2B3990', backgroundColor: '#2B3990',
+          borderWidth: 2.5, pointRadius: 3.5, tension: 0.15, spanGaps: false },
+        { type: 'bar', label: 'Estoque médio (m²)', data: r.media, yAxisID: 'yM2', backgroundColor: '#9fb4c7', maxBarThickness: 34 },
+        { type: 'bar', label: 'Vendidos (m²)', data: r.vendido, yAxisID: 'yM2', backgroundColor: AZUL, maxBarThickness: 34 }
+      ] },
+      options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 4 } },
+        plugins: {
+          legend: { display: true, position: 'top', labels: { boxWidth: 10, boxHeight: 10, padding: 8, font: { family: "'Barlow Condensed', sans-serif", size: 12, weight: 700 } } },
+          tooltip: { enabled: true, callbacks: { label: c => ' ' + c.dataset.label + ': ' + (c.parsed.y == null ? '—' : fmtNum(c.parsed.y, c.datasetIndex ? 0 : 1)) } },
+          rotulosBarras: { fonte: '700 12px "Barlow Condensed", sans-serif', formatadores: [
+            { formatar: v => v == null ? '' : fmtNum(v, 1), cor: '#2B3990' }, { formatar: mil }, { formatar: mil }] } },
+        scales: { x: { grid: { display: false }, ticks: { font: { size: 12 } } },
+          yM2: { display: false, beginAtZero: true, suggestedMax: Math.max(...r.media.concat(r.vendido).filter(v => v != null)) * 1.7 },
+          yCob: (() => { const c = r.cobertura.filter(v => v != null), mx = Math.max(...c, 0.1), mn = Math.min(...c, mx), f = Math.max(mx - mn, 0.4);
+            return { display: false, min: mn - f * 3.2, max: mx + f * 0.35 }; })() } },
+      plugins: [rotulosBarras]
+    });
   }
 
   let crescVisao = 'categoria';
@@ -805,6 +1084,9 @@
     // Respeita categoria/fornecedor filtrados; o ANO define o par
     // (2026 × 2025) e o mês filtrado muda a pergunta: julho × julho.
     const base = filtrarLinhas(linhasTodas, { fornecedor: fornSel, categoria: catSel });
+    // Para comparar: o mês em andamento contra a parte proporcional do
+    // ano passado. As linhas em R$, m² e preço mostram o mês cheio.
+    const baseCmp = baseComparavel(base, andDoAno());
     const vazio = $('crescVazio');
     const caixa = $('gCrescAnual').parentElement;
 
@@ -830,7 +1112,7 @@
       // periodo inteiro (faturamento ÷ quantidade, nao a media dos meses).
       // Os meses que existem no ano são os da LOJA (sem filtro).
       const mesesDaLoja = [...new Set(linhasTodas.filter(l => l.ano === anoSel && l.faturamento > 0).map(l => l.mes))];
-      const ac = crescimentoAcumulado(base, anoSel, mesesDaLoja);
+      const ac = crescimentoAcumulado(baseCmp, anoSel, mesesDaLoja);
       if(ac){
         const campo = linhaModo === 'qtd' ? 'quantidade' : (linhaModo === 'preco' ? 'preco' : 'faturamento');
         const p = ac[campo];
@@ -878,7 +1160,7 @@
         $('crescPeriodo').textContent = nomeRecorte + ' · ' + rotuloCampo + ' mês a mês: ' + anoSel + ' × ' + (anoSel - 1);
         novoChart('gCrescAnual', {
           type: 'line',
-          data: { labels: MESES, datasets: [
+          data: { labels: rotulosMes(), datasets: [
             { label: String(anoSel), data: sAtual,
               borderColor: AZUL, backgroundColor: AZUL, borderWidth: 2.5, tension: 0.25,
               spanGaps: false, pointRadius: 4.5 },
@@ -917,7 +1199,7 @@
         return;
       }
 
-      const m = crescimentoMensalComparado(base, anoSel, mesesDaLoja);
+      const m = crescimentoMensalComparado(baseCmp, anoSel, mesesDaLoja);
       if(!m.temBase){
         caixa.style.display = 'none';
         vazio.style.display = '';
@@ -941,7 +1223,7 @@
         : (v >= 0 ? '#2E9E5B' : '#D91F26'));
       novoChart('gCrescAnual', {
         type: 'line',
-        data: { labels: MESES, datasets: [{
+        data: { labels: rotulosMes(), datasets: [{
           data: plotados,
           borderColor: '#0d8ee9', borderWidth: 2.5, tension: 0.25, spanGaps: false,
           pointBackgroundColor: coresPonto, pointBorderColor: coresPonto, pointRadius: 4.5
@@ -967,7 +1249,7 @@
       return;
     }
 
-    const r = crescimentoAnual(base, anoSel, crescVisao, mesSel || null);
+    const r = crescimentoAnual(baseCmp, anoSel, crescVisao, mesSel || null);
 
     if(!r.periodo){
       caixa.style.display = 'none';
@@ -1043,8 +1325,8 @@
   // negócio, não do recorte — o subtítulo deixa isso dito.
   function renderDestaques(){
     const alvo = $('listaDestaques');
-    const achados = destaquesAutomaticos(linhasTodas, anoSel);
-    $('destaquesSub').textContent = 'Calculados por regra sobre ' + anoSel + ' completo (sem IA e sem filtros)';
+    const achados = destaquesAutomaticos(linhasTodas, anoSel, { andamento, metas: loja && loja.metas });
+    $('destaquesSub').textContent = 'Calculados por regra sobre ' + anoSel + ', loja inteira (não mudam com os filtros)';
     if(!achados.length){
       alvo.innerHTML = '<div class="estado" style="padding:16px;">Sem dados em ' + anoSel + ' para destacar.</div>';
       return;
@@ -1053,14 +1335,28 @@
     const mesN = (m) => MESES_CHEIOS[m - 1];
     const linhasHtml = achados.map(d => {
       let ic = '•', txt = '';
-      if(d.tipo === 'mes'){
+      if(d.tipo === 'andamento'){
+        ic = '⏳';
+        txt = '<strong>' + mesN(d.mes) + '</strong> até o dia ' + d.dia + ' (' + d.dias + ' de ' + d.total + ' dias de venda): <strong>' + mi(d.fat) + '</strong>, margem de <strong>' + fmtPct(d.margem) + '</strong>' +
+          (d.projecao ? '. No ritmo atual, fecha em cerca de <strong>' + mi(d.projecao) + '</strong>' : '') +
+          (d.meta ? ' (meta: ' + mi(d.meta.fat) + ', com margem de ' + fmtPct(d.meta.margem) + ')' : '') + '.';
+      } else if(d.tipo === 'margemAno'){
+        ic = d.para >= d.de ? '💰' : '🔻';
+        txt = 'Margem do ano: <strong>' + fmtPct(d.para) + '</strong>, contra ' + fmtPct(d.de) + ' no mesmo período de ' + d.anoBase +
+          ' (<strong>' + (d.para >= d.de ? '+' : '−') + fmtNum(Math.abs(d.para - d.de) * 100, 2) + ' p.p.</strong>).';
+      } else if(d.tipo === 'margemCaiu' || d.tipo === 'margemSubiu'){
+        const caiu = d.tipo === 'margemCaiu';
+        ic = caiu ? '💸' : '💚';
+        txt = (caiu ? 'Quem mais perdeu margem: ' : 'Quem mais ganhou margem: ') + '<strong>' + escapeHtml(d.nome) + '</strong>, de ' + fmtPct(d.de) + ' para <strong>' + fmtPct(d.para) +
+          '</strong>. No que vendeu, são cerca de <strong>' + fmtR(Math.abs(d.efeito)) + (caiu ? ' a menos' : ' a mais') + '</strong> de lucro.';
+      } else if(d.tipo === 'mes'){
         ic = '📅';
-        txt = '<strong>' + mesN(d.mes) + '</strong> fechou com <strong>' + mi(d.fat) +
+        txt = '<strong>' + mesN(d.mes) + (d.ano !== anoSel ? ' de ' + d.ano : '') + '</strong> fechou com <strong>' + mi(d.fat) +
           '</strong> e margem de <strong>' + fmtPct(d.margem) + '</strong>.';
       } else if(d.tipo === 'comparaMes'){
         ic = d.contra === 'mesAnterior' ? '🔁' : '📆';
         txt = 'Sobre ' + mesN(d.mesBase) +
-          (d.contra === 'anoAnterior' ? ' de ' + d.anoBase : '') +
+          (d.contra === 'anoAnterior' || d.anoBase !== anoSel ? ' de ' + d.anoBase : '') +
           ': faturamento <strong>' + pctS(d.fatVar) + '</strong>' +
           (d.lucroVar != null ? ', lucro bruto <strong>' + pctS(d.lucroVar) + '</strong>' : '');
         if(d.margemDe != null && d.margemPara != null){
@@ -1079,7 +1375,7 @@
       } else if(d.tipo === 'recorde'){
         ic = '🏆';
         txt = d.ehUltimo
-          ? 'O último mês é o <strong>melhor do ano</strong> até aqui.'
+          ? 'O último mês fechado é o <strong>melhor do ano</strong> até aqui.'
           : 'Melhor mês do ano até aqui: <strong>' + mesN(d.mes) + '</strong> (' + mi(d.fat) + ').';
       } else if(d.tipo === 'altaCategoria' || d.tipo === 'altaFornecedor'){
         ic = '📈';
@@ -1088,12 +1384,12 @@
       } else if(d.tipo === 'quedaCategoria' || d.tipo === 'quedaFornecedor'){
         ic = '📉';
         txt = 'Maior queda entre ' + (d.tipo === 'quedaCategoria' ? 'as categorias' : 'os fornecedores relevantes') +
-          ': <strong>' + escapeHtml(d.nome) + '</strong> (' + pctS(d.cresc) + ').';
+          ': <strong>' + escapeHtml(d.nome) + '</strong> (' + pctS(d.cresc) + (d.de ? ', de ' + mi(d.de) + ' para ' + mi(d.para) : '') + ').';
       } else if(d.tipo === 'novos'){
         ic = '🆕';
         txt = (d.nomes.length === 1 ? 'Fornecedor novo com participação relevante: '
           : 'Fornecedores novos com participação relevante: ') +
-          '<strong>' + d.nomes.map(escapeHtml).join(', ') + '</strong> (sem vendas no mesmo período do ano anterior).';
+          '<strong>' + d.nomes.map(escapeHtml).join(', ') + '</strong> (com pouca ou nenhuma venda no mesmo período do ano anterior).';
       } else if(d.tipo === 'precoVolume'){
         ic = '📦';
         txt = d.fatVar > 0
@@ -1269,7 +1565,7 @@
     const minMarg = margens.length ? Math.min(...margens) : 0;
     novoChart('gComboMes', {
       data: {
-        labels: MESES,
+        labels: rotulosMes(),
         datasets: [
           { type: 'line', label: 'Margem (%)', data: s.margem, yAxisID: 'yMargem',
             borderColor: '#2B3990', backgroundColor: '#2B3990', borderWidth: 2.5,
@@ -1350,6 +1646,9 @@
       // a ser privada (11/11/2026: pública, ela deixava o faturamento
       // legível para quem tivesse o endereço, com ou sem login).
       const doBanco = vxp.db ? await window.App.lerVendas(vxp.db) : null;
+      // Sem este documento o relatório funciona: só saem os quadros dele.
+      loja = vxp.db ? await vxp.db.collection('config').doc('dashboardLoja').get().then(d => d.exists ? d.data() : null)
+        .catch(e => { console.error('dashboardLoja:', e); return null; }) : null;
       let linhas;
       if(doBanco){
         linhas = doBanco.linhas;
@@ -1363,6 +1662,7 @@
       }
       linhasTodas = canonizarNomes(linhas);
       if(!linhasTodas.length) throw new Error('A aba "dados" veio vazia.');
+      andamento = mesEmAndamento(linhasTodas, loja && loja.vendasAte, window.App ? window.App.hojeISO() : new Date().toISOString().slice(0, 10));
       montarFiltros();
       $('estadoCarga').style.display = 'none';
       $('conteudoDash').style.display = '';
@@ -1543,6 +1843,7 @@
     const alvo = $('vxpConteudo');
     const sub = $('vxpSub');
     if(!alvo) return;
+    if(linhasTodas.length) renderHoje(); // o "a pagar" sai dos mesmos títulos
 
     if(vxp.fase !== 'pronto'){
       sub.textContent = 'Compras e títulos vêm do mesmo banco do Controle de Notas';

@@ -45,8 +45,9 @@ const m = new Function(
   extrair('crescimentoAcumulado') + '\n' +
   extrair('canonizarNomes') + '\n' +
   extrair('precoVersusVolume') + '\n' +
+  ['diasFechados', 'diasDeVenda', 'mesEmAndamento', 'baseComparavel', 'metaDoPeriodo', 'aPagarFornecedores', 'seriePiso'].map(extrair).join('\n') + '\n' +
   extrair('destaquesAutomaticos') + '\n' +
-  'return { parseGvizTexto, linhasDaResposta, filtrarLinhas, resumoKpis, agruparPor, seriesMensais, participacaoCategorias, marketShareFornecedores, crescimentoAnual, crescimentoMensalComparado, crescimentoAcumulado, canonizarNomes, precoVersusVolume, destaquesAutomaticos };'
+  'return { parseGvizTexto, linhasDaResposta, filtrarLinhas, resumoKpis, agruparPor, seriesMensais, participacaoCategorias, marketShareFornecedores, crescimentoAnual, crescimentoMensalComparado, crescimentoAcumulado, canonizarNomes, precoVersusVolume, destaquesAutomaticos, diasDeVenda, mesEmAndamento, baseComparavel, metaDoPeriodo, aPagarFornecedores, seriePiso };'
 )();
 
 let problemas = 0;
@@ -314,9 +315,9 @@ eq('sem filtro passa tudo', m.filtrarLinhas(linhas, {}).length, 4);
     l(2026, 2, 'C', 'Argamassa', 50, 5) // novo em 2026, 9% do período
   ];
   const d = m.destaquesAutomaticos(dados, 2026);
-  eq('a sequência dos achados é estável (mês, comparações, recorde, categorias, fornecedores, novos, margem)',
+  eq('a sequência dos achados é estável (mês, comparações, recorde, margem do ano, categorias, fornecedores, novos, margem)',
     d.map(x => x.tipo),
-    ['mes', 'comparaMes', 'comparaMes', 'recorde', 'altaCategoria', 'quedaCategoria',
+    ['mes', 'comparaMes', 'comparaMes', 'recorde', 'margemAno', 'altaCategoria', 'quedaCategoria',
      'altaFornecedor', 'quedaFornecedor', 'novos', 'margemBaixa']);
   const mes = d[0];
   eq('o último mês fecha com a soma certa e a margem pela regra de ouro',
@@ -334,10 +335,10 @@ eq('sem filtro passa tudo', m.filtrarLinhas(linhas, {}).length, 4);
   eq('o recorde sabe quando é o próprio último mês',
     [d[3].mes, d[3].ehUltimo], [2, true]);
   eq('maior alta e maior queda de categoria no período comparável',
-    [d[4].nome, d[4].cresc, d[5].nome, d[5].cresc], ['Cerâmica', 0.75, 'Telhas', -0.25]);
-  eq('fornecedor novo relevante entra na lista de novos', d[8].nomes, ['C']);
+    [d[5].nome, d[5].cresc, d[6].nome, d[6].cresc], ['Cerâmica', 0.75, 'Telhas', -0.25]);
+  eq('fornecedor novo relevante entra na lista de novos', d[9].nomes, ['C']);
   eq('a margem destoante aponta o pior entre os grandes',
-    [d[9].nome, d[9].margem], ['B', 0.1]);
+    [d[10].nome, d[10].margem], ['B', 0.1]);
   eq('ano sem dado nenhum: nenhum destaque inventado',
     m.destaquesAutomaticos(dados, 2030), []);
 }
@@ -380,6 +381,40 @@ eq('sem filtro passa tudo', m.filtrarLinhas(linhas, {}).length, 4);
     m.crescimentoMensalComparado([l(2025, 6, 80), l(2026, 1, 10), l(2025, 1, 10)], 2026, loja).valores[5], null);
   eq('recorte sem venda nenhuma no ano, com a loja aberta: -100% no acumulado (antes: null)',
     m.crescimentoAcumulado([l(2025, 1, 100)], 2026, [1]).faturamento.cresc, -1);
+}
+
+// ── Mês em andamento, metas, a pagar e piso (31/12/2026) ─────
+{
+  const l = (ano, mes, forn, fat, lucro, cat) => ({ ano, mes, fornecedor: forn, categoria: cat || 'C', quantidade: fat, faturamento: fat, lucro: lucro == null ? fat / 10 : lucro });
+  eq('dias de venda de 2027 iguais aos da aba Metas 2027 (sem domingo e sem os dias em que a loja fecha)',
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(x => m.diasDeVenda(2027, x)), [25, 22, 26, 26, 25, 25, 27, 26, 25, 25, 26, 26]);
+  const dados = [l(2025, 12, 'A', 2000), l(2026, 1, 'A', 2500), l(2026, 11, 'A', 900), l(2026, 12, 'A', 1000), l(2027, 1, 'A', 1200)];
+  const and = m.mesEmAndamento(dados, '2027-01-14', '2027-01-15');
+  eq('janeiro ate o dia 14: 11 de 25 dias de venda', [and.ano, and.mes, and.dia, and.dias, and.total, and.fracao], [2027, 1, 14, 11, 25, 0.44]);
+  eq('ultimo dia de venda alcancado: o mes esta fechado', m.mesEmAndamento(dados, '2027-01-30', '2027-02-01'), null);
+  eq('a data das vendas e de outro mes: nada em andamento', m.mesEmAndamento(dados, '2026-12-30', '2027-01-15'), null);
+  eq('sem a data do script, so o mes do calendario fica aberto, ate ontem', [m.mesEmAndamento(dados, null, '2027-01-15').dia, m.mesEmAndamento(dados, null, '2027-02-03')], [14, null]);
+  const cmp = m.baseComparavel(dados, and);
+  eq('compara com a parte proporcional: 1200 x 1100 = +9,1% (e nao -52% contra o mes cheio)',
+    Math.round(m.crescimentoAnual(cmp, 2027, 'categoria').itens[0].cresc * 1000) / 1000, 0.091);
+  eq('as linhas originais nao mudam', dados[1].faturamento, 2500);
+  const metas = [{ ano: 2027, mes: 1, categoria: 'Cerâmica', fat: 2000, lucro: 160 }, { ano: 2027, mes: 1, categoria: 'Outros', fat: 500, lucro: 65 }, { ano: 2027, mes: 2, categoria: 'Outros', fat: 9, lucro: 1 }];
+  eq('meta do mes: cheia, a proporcional ate hoje e a margem ponderada', (x => [x.fat, x.ate, x.margem])(m.metaDoPeriodo(metas, 2027, [1], null, and)), [2500, 1100, 0.09]);
+  eq('meta por categoria ignora acento e caixa; ano sem meta e null', [m.metaDoPeriodo(metas, 2027, [1], 'CERAMICA', null).fat, m.metaDoPeriodo(metas, 2026, [1], null, null)], [2000, null]);
+  const d = m.destaquesAutomaticos(dados, 2027, { andamento: and, metas });
+  eq('janeiro aberto: a linha do andamento, e quem "fechou" foi dezembro', d.slice(0, 4).map(x => [x.tipo, x.mes || x.mesBase, x.ano || x.anoBase || null]), [['andamento', 1, null], ['mes', 12, 2026], ['comparaMes', 11, 2026], ['comparaMes', 12, 2025]]);
+  eq('projecao pelo ritmo (1200 / 0,44) e a meta do mes', [Math.round(d[0].projecao), d[0].meta.fat], [2727, 2500]);
+  const cedo = m.destaquesAutomaticos(dados, 2027, { andamento: m.mesEmAndamento(dados, '2027-01-04', '2027-01-05') });
+  eq('com dois dias no ano nao ha projecao nem crescimento: seria ruido', [cedo[0].projecao, cedo.filter(x => /alta|queda|margemA|novos/.test(x.tipo)).length], [null, 0]);
+  const cat = [l(2025, 1, 'Grande', 1000, 100, 'X'), l(2025, 1, 'Caiu', 100, 10, 'X'), l(2025, 1, 'Outros', 400, 40, 'Outros'), l(2025, 1, 'Comecando', 2, 1, 'X'),
+    l(2026, 1, 'Grande', 1100, 70, 'X'), l(2026, 1, 'Caiu', 20, 2, 'X'), l(2026, 1, 'Outros', 100, 10, 'Outros'), l(2026, 1, 'Comecando', 200, 20, 'X')];
+  const t = Object.fromEntries(m.destaquesAutomaticos(cat, 2026).map(x => [x.tipo, x]));
+  eq('"Outros" nao disputa a queda; quem desabou aparece mesmo pequeno hoje; quem comecava nao e alta', [t.quedaCategoria, t.quedaFornecedor.nome, t.altaFornecedor.nome, t.novos.nomes], [undefined, 'Caiu', 'Grande', ['Comecando']]);
+  eq('quem mais perdeu margem, com o efeito em reais (de 10% para 6,36% sobre 1100)', [t.margemCaiu.nome, Math.round(t.margemCaiu.efeito)], ['Grande', -40]);
+  const dup = [{ vencimento: '2026-12-30', valor: 999, pago: false }, { vencimento: '2026-12-31', valor: 10 }, { vencimento: '2027-03-01', valor: 20, chaveAcesso: 'x' }, { vencimento: '2027-01-20', valor: 5, pago: true }, { vencimento: '2027-01-20', valor: 7, chaveAcesso: 'c' }];
+  eq('a pagar: de hoje em diante, sem pago nem nota cancelada', m.aPagarFornecedores(dup, [{ id: 'c', status: 'cancelada' }, { id: 'x', status: 'ativa' }], '2026-12-31', '2027-01-30'), { total: 30, em30: 10, titulos: 2 });
+  const p = m.seriePiso({ '2026-11': { media: 260, vendido: 130, ateDia: 30 }, '2027-01': { media: 300, vendido: 44, ateDia: 14 } }, 2027);
+  eq('cobertura do mes em andamento leva a venda ao mes cheio (44 em 11 de 25 dias = 100): 3 meses', [p.media[0], Math.round(p.cobertura[0] * 100) / 100, p.media[10], p.tem], [300, 3, null, true]);
 }
 
 console.log(problemas ? '  >>> ' + problemas + ' PROBLEMA(S)' : '  >>> tudo certo');
