@@ -115,6 +115,16 @@
   .feriado-chip button{ border:none; background:transparent; cursor:pointer; font-size:11px; padding:0; color:var(--loss); }
   .feriado-data{ padding:3px 4px; border:1.5px solid var(--line); border-radius:4px; font-family:var(--font-mono); font-size:11px; background:#fff; color:var(--ink); }
   /* Radar de estoque e compras */
+  /* Ajuda do Radar: fechada ocupa uma linha; aberta, uma por vez. */
+  .rd-ajuda{ display:flex; flex-wrap:wrap; gap:4px 20px; margin:10px 0 8px; font-size:13.5px; line-height:1.55; color:var(--ink-soft); }
+  .rd-ajuda summary{ cursor:pointer; padding:3px 0; font-family:var(--font-mono); font-size:12px; }
+  .rd-ajuda summary:hover, .rd-ajuda details[open] summary{ color:var(--ink); }
+  .rd-ajuda details[open]{ flex:1 0 100%; }
+  .rd-ajuda ul{ margin:6px 0 8px; padding-left:20px; max-width:900px; }
+  .rd-ajuda li{ margin-bottom:5px; }
+  .rd-ajuda strong, .rd-formula{ color:var(--ink); }
+  .rd-formula{ display:inline-block; margin:8px 0 2px; padding:8px 14px; border-left:3px solid var(--loss); background:var(--paper); font-size:14px; }
+  .rd-formula span{ color:var(--loss); font-weight:700; padding:0 3px; }
   .rd-rot{ display:block; font-family:var(--font-mono); font-size:10.5px; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-soft); margin-bottom:3px; }
   .rd-num{ width:110px; padding:8px 10px; border:1.5px solid var(--line); border-radius:4px; background:#fff; color:var(--ink); font-family:var(--font-body); font-size:14px; }
   .etq-kpi{ background:var(--stripe2); border:1px solid var(--line); border-radius:6px; padding:8px 10px; text-align:left; font:inherit; color:inherit; cursor:pointer; }
@@ -786,35 +796,57 @@ Tupan</textarea>
           <button type="button" class="btn secondary" id="radarRecarregarBtn" title="Relê cotações, notas e fichas">⟳ Recarregar</button>
         </div>
       </div>
-      <p class="nota-explicativa" style="margin-top:8px;">
-        Importe todo dia o relatório <strong>Compras_Radar</strong> do sistema (fornecedor, classe, período, última compra, estoque,
-        vendas, número de vendas feitas e dias zerado; o Produtos a Comprar e o de vendas simples também servem, sem os dias zerado).
-        Para cada produto o radar junta a <strong>carteira</strong>
-        (itens de cotação com status "pedido") e o <strong>faturado / recebido</strong> (NF-e emitidas, pelo código de barras),
-        e sugere a compra: média diária × dias de cobertura − estoque − carteira − faturado. Com <strong>Corrigir pela falta</strong> ligado, a média de quem ficou zerado divide só pelos
-        dias com estoque (no mínimo 30), para a falta não parecer pouca venda. A coluna Vendas mostra a <strong>média por mês</strong>
-        (relatório de 3 meses: a venda dividida por 3, ou a média corrigida quando faltou estoque). A mesma importação atualiza o
-        estoque dos pisos no app de Etiquetas. Fornecedor com quem a loja parou, ou de compra diária, pode sair da lista:
-        use <strong>🙈 Ocultar</strong> na faixa dele.
-      </p>
-      <details class="nota-explicativa" style="display:block; margin-top:6px;">
-        <summary style="cursor:pointer;">O que é cada linha de "Chegando / histórico" e do pagamento</summary>
-        <ul style="margin:6px 0 0; padding-left:20px; line-height:1.6;">
-          <li>📝 <strong>pedido</strong>: item de cotação salva no app com status "pedido". Sem cotação no app, não aparece. "Falta faturar" é o que ainda não tem nota.</li>
-          <li>🧾 <strong>faturado</strong>: notas que o fornecedor já emitiu e que ainda não entraram no sistema.</li>
-          <li>📦 <strong>recebido</strong>: o que entrou no sistema no último dia de recebimento (notas dos últimos 120 dias, pelo código de barras).</li>
-          <li>🛒 <strong>últ. compra</strong>: a última compra segundo o relatório do sistema, com o preço.</li>
-          <li>💳 <strong>pagamento</strong>: o prazo que mais se repete nos últimos 3 dias de compra do fornecedor (compra muito pequena não conta) e o mês de cada parcela se a sugestão fosse faturada hoje.
-            Fica <strong style="color:var(--loss);">vermelho</strong> o mês que passa do limite do Painel (60% do objetivo), contando os boletos já emitidos e os pedidos ainda sem nota. Valores pelo custo da última compra, sem ST nem frete.</li>
-        </ul>
-      </details>
+      <div class="rd-ajuda">
+        <details name="rdAjuda">
+          <summary>Como a compra é calculada</summary>
+          <p class="rd-formula"><b>Sugestão</b> = venda por dia × cobertura desejada <span>−</span> estoque <span>−</span> carteira <span>−</span> faturado</p>
+          <ul>
+            <li><strong>Venda por dia</strong>: a venda do período dividida pelos dias. Com <strong>Corrigir pela falta</strong> ligado, quem ficou zerado divide só pelos dias com estoque (no mínimo 30), para a falta não parecer pouca venda.</li>
+            <li><strong>Carteira</strong>: itens de cotação com status "pedido", ainda sem nota.</li>
+            <li><strong>Faturado</strong>: notas já emitidas que ainda não entraram no sistema, pelo código de barras.</li>
+            <li><strong>Coluna Vendas</strong>: o número maior é a venda do período; embaixo, a média por mês (já corrigida, quando faltou estoque).</li>
+          </ul>
+        </details>
+        <details name="rdAjuda">
+          <summary>O que é cada campo e aba</summary>
+          <ul>
+            <li><strong>Período do relatório</strong>: só vale para relatório sem datas. O Compras_Radar já traz o período.</li>
+            <li><strong>Cobertura desejada</strong>: para quantos dias de venda a compra deve durar.</li>
+            <li><strong>🐢 Baixo giro</strong>: estoque para mais dias de venda que o campo, ou produto que tem estoque e não vende. O que chegou dentro do prazo <strong>Chegou há pouco</strong> não conta, nem no valor parado.</li>
+            <li><strong>Compra mínima</strong>: sugestão menor que isto não aparece.</li>
+            <li><strong>⏳ Pedido antigo</strong>: pedido sem nota há mais dias que o campo. Deixa de descontar da compra até alguém atualizar a cotação.</li>
+            <li><strong>⚠ Conferir</strong>: vendeu, mas em menos vendas que o <strong>Mín. vendas feitas</strong>. Pode ter sido um pedido só, então a sugestão fica fora da soma.</li>
+            <li><strong>⛔ Em falta</strong>: zerado hoje e com venda no período.</li>
+            <li><strong>🙈 Ocultar</strong>, na faixa do fornecedor: tira da lista quem a loja parou de comprar ou compra todo dia.</li>
+          </ul>
+        </details>
+        <details name="rdAjuda">
+          <summary>O que é cada linha de "Chegando / histórico" e do pagamento</summary>
+          <ul>
+            <li>📝 <strong>pedido</strong>: item de cotação salva no app com status "pedido". Sem cotação no app, não aparece. "Falta faturar" é o que ainda não tem nota.</li>
+            <li>🧾 <strong>faturado</strong>: notas que o fornecedor já emitiu e que ainda não entraram no sistema.</li>
+            <li>📦 <strong>recebido</strong>: o que entrou no sistema no último dia de recebimento (notas dos últimos 120 dias, pelo código de barras).</li>
+            <li>🛒 <strong>últ. compra</strong>: a última compra segundo o relatório do sistema, com o preço.</li>
+            <li>💳 <strong>pagamento</strong>: o prazo que mais se repete nos últimos 3 dias de compra do fornecedor (compra muito pequena não conta) e o mês de cada parcela se a sugestão fosse faturada hoje.
+              Fica <strong style="color:var(--loss);">vermelho</strong> o mês que passa do limite do Painel (60% do objetivo), contando os boletos já emitidos e os pedidos ainda sem nota. Valores pelo custo da última compra, sem ST nem frete.</li>
+          </ul>
+        </details>
+        <details name="rdAjuda">
+          <summary>Qual relatório importar</summary>
+          <ul>
+            <li>O <strong>Compras_Radar</strong> do sistema, todo dia. Ele traz fornecedor, classe, período, última compra, estoque, vendas, número de vendas feitas e dias zerado.</li>
+            <li>O <strong>Produtos a Comprar</strong> e o de vendas simples também servem, mas sem os dias zerado.</li>
+            <li>A mesma importação atualiza o estoque dos pisos no app de Etiquetas.</li>
+          </ul>
+        </details>
+      </div>
       <div class="msg-mono" id="radarMsg"></div>
 
       <div class="est-controles" id="radarParametros" style="display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin:10px 0;">
         <div><label for="rdPeriodo" class="rd-rot">Período do relatório (dias)</label><input type="number" id="rdPeriodo" value="60" min="1" step="1" class="rd-num"></div>
         <div><label for="rdCobertura" class="rd-rot">Cobertura desejada (dias)</label><input type="number" id="rdCobertura" value="30" min="1" step="1" class="rd-num"></div>
-        <div><label for="rdBaixoGiro" class="rd-rot" title="Entra em Baixo giro o produto com estoque para mais que isto no ritmo de venda atual, e o que tem estoque e não vende">Baixo giro: estoque p/ mais de (dias)</label><input type="number" id="rdBaixoGiro" value="180" min="1" step="1" class="rd-num"></div>
-        <div><label for="rdGiroCarencia" class="rd-rot" title="O que chegou há até estes dias não conta como estoque parado, nem no valor">Baixo giro: não contar o que chegou há até (dias)</label><input type="number" id="rdGiroCarencia" value="60" min="0" step="1" class="rd-num"></div>
+        <div><label for="rdBaixoGiro" class="rd-rot" title="Entra em Baixo giro o produto com estoque para mais que isto no ritmo de venda atual, e o que tem estoque e não vende">Baixo giro: mais de (dias)</label><input type="number" id="rdBaixoGiro" value="180" min="1" step="1" class="rd-num"></div>
+        <div><label for="rdGiroCarencia" class="rd-rot" title="O que chegou há até estes dias não conta como estoque parado, nem no valor">Chegou há pouco: até (dias)</label><input type="number" id="rdGiroCarencia" value="60" min="0" step="1" class="rd-num"></div>
         <div><label for="rdMinimo" class="rd-rot">Compra mínima (unid.)</label><input type="number" id="rdMinimo" value="1" min="0" step="1" class="rd-num"></div>
         <div><label for="rdPedidoVelho" class="rd-rot" title="Pedido na carteira sem nota há mais que isto é cotação que ninguém atualizou: sai de Chegando e não desconta da compra">Pedido antigo (dias)</label><input type="number" id="rdPedidoVelho" value="60" min="1" step="1" class="rd-num"></div>
         <div><label for="rdMinVendas" class="rd-rot" title="Com menos vendas feitas que isto, a quantidade vendida pode ser um pedido só: a sugestão vai para Conferir">Mín. vendas feitas</label><input type="number" id="rdMinVendas" value="3" min="0" step="1" class="rd-num"></div>
