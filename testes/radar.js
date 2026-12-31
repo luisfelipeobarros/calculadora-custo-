@@ -102,7 +102,7 @@ eq('movimentos: faturado soma as notas sem entrada (data da mais recente); receb
 
 // ── O radar ──────────────────────────────────────────────────
 const fichas = { '100': { fornecedor: 'DO MESTRE', custo: 20, venda: 30 }, '200': { fornecedor: 'CERAMICA X', custo: 25, venda: 40 }, '300': { fornecedor: 'CERAMICA X', custo: 10, venda: 15 } };
-const base = { produtos: doc2.produtos, anterior: doc2.anterior, periodoDias: 60, fichas, carteira: cart, movimentos: mov, parametros: { coberturaDias: 30, baixoGiroMax: 0, compraMinima: 1 }, hoje: '2026-10-23' };
+const base = { produtos: doc2.produtos, anterior: doc2.anterior, periodoDias: 60, fichas, carteira: cart, movimentos: mov, parametros: { coberturaDias: 30, compraMinima: 1 }, hoje: '2026-10-23' };
 const linhas = N.calcularRadar(base);
 const por = {}; linhas.forEach(l => { por[l.codigo] = l; });
 eq('argamassa: 600 em 60 dias = 10/dia; alvo 300 - estoque 300 - carteira 10 = nada a comprar; cobertura 30 dias',
@@ -112,6 +112,17 @@ eq('piso X: 2/dia, alvo 60 - estoque 8 - carteira 120 - faturado 100 < 0: nada a
 eq('piso novo: 0,5/dia, alvo 15 - estoque 0 - faturado 12 = 3 a comprar; sem cadastro; fornecedor vem da nota',
   [por['400'].sugestao, por['400'].flags.comprar, por['400'].custoDe, por['400'].fornecedor, por['400'].valorSugestao], [3, true, null, 'CERAMICA X', null]);
 eq('asterisco: nunca sugere; baixo giro com valor parado (50 x 10)', [por['300'].sugestao, por['300'].flags.baixoGiro, por['300'].valorParado], [0, true, 500]);
+{
+  // 1 por dia (60 em 60 dias), hoje 23/10: 180 dias de estoque = 180.
+  const giro = (p, mv, par) => { const l = N.calcularRadar({ produtos: { 1: Object.assign({ n: 'P', e: '77', v: 60, t: 9, c: 10, q: 0 }, p) }, periodoDias: 60, movimentos: mv || {}, parametros: par || {}, hoje: '2026-10-23' })[0]; return [l.flags.baixoGiro, l.estoqueAntigo, l.valorParado]; };
+  const nt = (em, qtd, recebida) => ({ chave: em, qtd, em, recebida });
+  eq('baixo giro: estoque para mais de 180 dias entra, 180 em ponto nao, e a venda alta nao livra', [giro({ q: 181 }), giro({ q: 180 }), giro({ v: 6000, q: 18001 })[0]], [[true, 181, 1810], [false, 180, 1800], true]);
+  eq('baixo giro: sem venda entra com qualquer estoque; zerado nao', [giro({ v: 0, q: 2 })[0], giro({ v: 0, q: 0 })[0], giro({ v: -3, q: 5 })[0]], [true, false, true]);
+  eq('baixo giro: carga que acabou de chegar nao conta, nem no valor', [giro({ v: 0, q: 500, ud: '2026-10-20', uq: 500 }), giro({ v: 0, q: 500, ud: '2026-10-20', uq: 480 }), giro({ v: 0, q: 500, ud: '2026-08-23', uq: 500 })[0]], [[false, 0, 0], [true, 20, 200], true]);
+  eq('baixo giro: compra pequena recente nao esconde o estoque velho; varias notas recentes somam; nota que nao entrou nao conta',
+    [giro({ q: 5000, ud: '2026-10-22', uq: 100 })[0], giro({ q: 1000, ud: '2026-10-22', uq: 100 }, { 77: { notas: [nt('2026-10-22', 100, true), nt('2026-09-10', 800, true), nt('2026-07-01', 300, true)] } }), giro({ q: 300 }, { 77: { notas: [nt('2026-10-22', 300, false)] } })[0]], [true, [false, 100, 1000], true]);
+  eq('baixo giro: os dois prazos sao parametros', [giro({ q: 100 }, {}, { baixoGiroDias: 90 })[0], giro({ v: 0, q: 50, ud: '2026-10-01', uq: 50 }, {}, { baixoGiroCarencia: 0 })[0]], [true, true]);
+}
 eq('sem vendas no periodo e com estoque: cobertura sem numero (null)', por['300'].coberturaDias, null);
 eq('contagem', (c => [c.comprar, c.chegando, c.carteira, c.faturado, c.baixoGiro, c.pedidoAntigo, c.valorParado, c.todos])(N.contar(linhas)), [1, 3, 1, 2, 1, 0, 500, 5]);
 // Carteira viva x entregue x antiga
@@ -145,7 +156,7 @@ eq('contagem', (c => [c.comprar, c.chegando, c.carteira, c.faturado, c.baixoGiro
   eq('o prazo de pedido antigo e parametro', N.calcularRadar(Object.assign({}, base, { carteira: cartR, movimentos: movR, parametros: { coberturaDias: 30, pedidoVelhoDias: 400 } })).find(l => l.codigo === '100').carteira.velho, false);
   eq('abas: so carteira (o piso X tem nota faturada depois do pedido, saiu da carteira) e so faturado', [N.filtrar(linhas, { aba: 'carteira' }).map(l => l.codigo), N.filtrar(linhas, { aba: 'faturado' }).map(l => l.codigo)], [['100'], ['200', '400']]);
 }
-eq('compra minima corta a sugestao pequena', N.calcularRadar(Object.assign({}, base, { parametros: { coberturaDias: 30, baixoGiroMax: 0, compraMinima: 5 } })).find(l => l.codigo === '400').sugestao, 0);
+eq('compra minima corta a sugestao pequena', N.calcularRadar(Object.assign({}, base, { parametros: { coberturaDias: 30, compraMinima: 5 } })).find(l => l.codigo === '400').sugestao, 0);
 eq('cobertura maior sugere mais: 90 dias para a argamassa = 900 - 300 - 10 = 590', N.calcularRadar(Object.assign({}, base, { parametros: { coberturaDias: 90 } })).find(l => l.codigo === '100').sugestao, 590);
 // Sem as notas no caminho a marca manual vale; com faturado/carteira ela e' superada.
 const comPedido = N.calcularRadar(Object.assign({}, base, { movimentos: {}, pedidos: { '400': { qtd: 5, em: '2026-10-20', ref: 'x' }, '500': { qtd: 1, em: '2026-07-01' } } }));
@@ -178,7 +189,7 @@ eq('planilha: uma linha por produto com as datas', (r => [r.length, r[0]['Pedido
     [true, { ini: '2026-08-22', fim: '2026-10-22', dias: 62 }, 'CERAMICA X', '10000', 25, { em: '2026-09-15', qtd: 100, preco: 25 }, 12, null]);
   const docC = N.resumoVendas(lC.itens, '2026-10-23', 60, null, lC.periodo);
   eq('resumo completo: campos compactos e periodo do relatorio', [docC.periodoDias, docC.periodoIni, docC.produtos['200']], [62, '2026-08-22', { n: 'PISO X 60X60', e: '7899000000011', v: 120, r: 0, q: 8, f: 'CERAMICA X', k: '10000', c: 25, t: 12, ud: '2026-09-15', uq: 100 }]);
-  const lin = N.calcularRadar({ produtos: docC.produtos, periodoDias: docC.periodoDias, fichas: { '100': { fornecedor: 'FICHA', custo: 99, venda: 30 } }, carteira: {}, movimentos: mov, parametros: { coberturaDias: 30, baixoGiroMax: 0, compraMinima: 1, minVendasFeitas: 3 }, hoje: '2026-10-23' });
+  const lin = N.calcularRadar({ produtos: docC.produtos, periodoDias: docC.periodoDias, fichas: { '100': { fornecedor: 'FICHA', custo: 99, venda: 30 } }, carteira: {}, movimentos: mov, parametros: { coberturaDias: 30, compraMinima: 1, minVendasFeitas: 3 }, hoje: '2026-10-23' });
   const pc = {}; lin.forEach(l => { pc[l.codigo] = l; });
   eq('fornecedor e custo vem do relatorio (a ficha so completa o preco de venda)', [pc['100'].fornecedor, pc['100'].custo, pc['100'].custoDe, pc['100'].venda], ['DO MESTRE', 20, 'última compra', 30]);
   eq('venda concentrada (1 venda feita): sugestao vai para Conferir, fora do Comprar', [pc['700'].concentrada, pc['700'].flags.comprar, pc['700'].flags.conferir, pc['700'].sugestao > 0], [true, false, true, true]);

@@ -1267,6 +1267,12 @@ sem mudança de tabela. As regras estão no cabeçalho do
 - **Só pisos** (`#rdSoPisos`): a caixa filtra o Radar inteiro (abas, totais,
   busca, impressão, Excel) pela classe do produto (`R.CLASSES_PISOS`). O
   relatório não traz grupo nem NCM. A escolha fica no navegador.
+- **Baixo giro** deixou de ser "vendeu até N unidades": entra o produto cujo
+  estoque antigo dá para mais de 180 dias no ritmo atual (`baixoGiroDias`),
+  ou que não vende. Estoque antigo = estoque menos o que chegou há até 60
+  dias (`baixoGiroCarencia`), pelas notas recebidas ou pela última compra.
+  O valor parado é só o do estoque antigo. Os dois prazos estão na tela;
+  `baixoGiroMax` gravado antes é ignorado.
 - **Leitura:** `duplicatas` por `App.lerComDelta` (completa uma vez por dia
   em cada navegador, depois só o que mudou). Carrega depois da lista; se
   falhar, o Radar segue e só essa linha avisa.

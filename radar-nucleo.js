@@ -33,7 +33,7 @@
     return n == null || isNaN(n) ? null : n;
   }
 
-  var PARAMETROS_PADRAO = { periodoDias: 60, coberturaDias: 30, baixoGiroMax: 0, compraMinima: 1, minVendasFeitas: 3, pedidoVelhoDias: 60, corrigirFalta: true };
+  var PARAMETROS_PADRAO = { periodoDias: 60, coberturaDias: 30, baixoGiroDias: 180, baixoGiroCarencia: 60, compraMinima: 1, minVendasFeitas: 3, pedidoVelhoDias: 60, corrigirFalta: true };
   // Correcao pela falta de estoque: a media divide pelos dias COM estoque,
   // mas nunca por menos que isto — senao 3 pecas vendidas no unico dia em
   // que houve estoque virariam sugestao de 90 (visto no relatorio real).
@@ -391,6 +391,16 @@
     });
   }
 
+  // Quanto do produto chegou nos ultimos `dias`: as notas ja' recebidas
+  // (movimentos) ou a ultima compra do relatorio, o que for maior — a
+  // ultima compra e' uma nota so', e a nota pode vir em outra unidade.
+  function chegouRecente(m, ultimaEm, ultimaQtd, hoje, dias) {
+    if (!hoje) return 0;
+    var recente = function (em) { return !!em && App.diasEntre(em, hoje) <= dias; };
+    var notas = ((m && m.notas) || []).reduce(function (s, n) { return s + (n.recebida && recente(n.em) ? n.qtd : 0); }, 0);
+    return Math.max(notas, recente(ultimaEm) ? Number(ultimaQtd) || 0 : 0);
+  }
+
   // o: { produtos (doc.produtos), anterior, periodoDias, fichas {codigo: {fornecedor, custo, venda}},
   //      carteira, movimentos, parametros, pedidos {codigo: {qtd, em, ref}}, hoje }
   function calcularRadar(o) {
@@ -483,6 +493,11 @@
         c.velho = velhos.length > 0;
         c.dias = velhos.length ? Math.max.apply(null, velhos.map(function (e) { return e.dias; })) : estados[iNovo].dias;
       }
+      // Baixo giro (31/12/2026): o estoque ANTIGO, sem o que chegou ha'
+      // pouco, da' para mais de baixoGiroDias no ritmo de venda atual, ou
+      // o produto nao vende. Antes era "vendeu ate' N unidades", que valia
+      // igual para m2 e peca e acusava a carga que acabou de chegar.
+      var antigo = Math.max(0, Math.round((estoque - chegouRecente(m, p.ud, p.uq, o.hoje, par.baixoGiroCarencia)) * 10000) / 10000);
       var faturadoQtd = m && m.faturado ? m.faturado.qtd : 0;
       var naoRepor = /^\*/.test(nome);
       var alvo = mediaDia * par.coberturaDias;
@@ -503,7 +518,7 @@
         chegando: carteiraQtd > 0 || faturadoQtd > 0,
         carteira: carteiraQtd > 0,
         faturado: faturadoQtd > 0,
-        baixoGiro: estoque > 0 && vendas <= par.baixoGiroMax,
+        baixoGiro: antigo > 0 && (mediaDia <= 0 || antigo / mediaDia > par.baixoGiroDias),
         // Pedido sem nota ha' mais que pedidoVelhoDias: confere um a um
         // no sistema e atualiza a cotacao (recebido ou cancelado).
         pedidoAntigo: !!(c && c.velho),
@@ -524,7 +539,7 @@
         ultimaCompra: p.ud ? { em: p.ud, qtd: p.uq == null ? null : Number(p.uq), preco: p.c > 0 ? Number(p.c) : null } : null,
         carteira: c, faturado: m && m.faturado || null, recebido: m && m.recebido || null,
         sugestao: sugestao, valorSugestao: custo != null ? App.centavos(sugestao * custo) : null,
-        valorParado: custo != null ? App.centavos(estoque * custo) : null,
+        estoqueAntigo: antigo, valorParado: custo != null ? App.centavos(antigo * custo) : null,
         pedido: pf, flags: flags
       });
     });
@@ -612,7 +627,7 @@
         'Vendas no período': l.vendas, 'Vendas feitas': l.transacoes == null ? '' : l.transacoes, 'Média/mês': Math.round(l.mediaMes * 100) / 100, 'Média/mês sem correção': Math.round(l.mediaMesBruta * 100) / 100, 'Média/dia': Math.round(l.mediaDia * 100) / 100, 'Média/dia sem correção': Math.round(l.mediaBruta * 100) / 100,
         'Dias zerado': l.diasZerado, 'Zerado há (dias)': l.zeradoHa,
         'Última compra': l.ultimaCompra ? l.ultimaCompra.em : '', 'Qtd últ. compra': l.ultimaCompra && l.ultimaCompra.qtd != null ? l.ultimaCompra.qtd : '',
-        'Estoque': l.estoque, 'Estoque anterior': l.estoqueAnterior == null ? '' : l.estoqueAnterior,
+        'Estoque': l.estoque, 'Estoque antigo': l.estoqueAntigo, 'Estoque anterior': l.estoqueAnterior == null ? '' : l.estoqueAnterior,
         'Cobertura (dias)': l.coberturaDias == null ? '' : l.coberturaDias,
         'Em carteira': l.carteira ? l.carteira.qtd : 0, 'Pedido em': l.carteira && l.carteira.em ? l.carteira.em : '',
         'Faturado': l.faturado ? l.faturado.qtd : 0, 'Faturado em': l.faturado && l.faturado.em ? l.faturado.em : '',
