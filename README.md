@@ -1256,6 +1256,11 @@ sem mudança de tabela. As regras estão no cabeçalho do
   hoje no prazo habitual). "Faturar a partir de" é o primeiro dia em que
   nenhuma parcela cai em mês vermelho. Mês sem objetivo não tem limite.
   Valores pelo custo da última compra, sem ST nem frete.
+- **Marca própria com nota de outra fábrica** (`CompraNucleo.separarMarcas`):
+  Cercamp (nota da Cerbras) e Isadora (nota da Incenor) têm faixa, prazo e
+  cotação próprios no Radar. Quem separa é o nome do produto, com a mesma
+  regra do dashboard de vendas. A cotação leva o nome de quem emite a nota,
+  com a marca entre parênteses: é por ele que a nota acha o pedido.
 - **Leitura:** `duplicatas` por `App.lerComDelta` (completa uma vez por dia
   em cada navegador, depois só o que mudou). Carrega depois da lista; se
   falhar, o Radar segue e só essa linha avisa.

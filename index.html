@@ -1119,7 +1119,7 @@ Tupan</textarea>
 <!-- O catalogo da pesquisa em lote por planilha (aba Concorrentes). -->
 <script src="concorrentes-nucleo.js?v=7"></script>
 <script src="radar-nucleo.js?v=15"></script>
-<script src="compra-nucleo.js?v=2"></script>
+<script src="compra-nucleo.js?v=3"></script>
 <script src="preco-venda-nucleo.js?v=1"></script>
 <script>
   if (window['pdfjsLib']) {
@@ -8534,6 +8534,7 @@ Tupan</textarea>
       movimentos: R.movimentos(notasEmitidasCache || [], notasInfoPorChave),
       parametros: radarParametros, pedidos: radarParametros.pedidos, hoje: App.hojeISO()
     });
+    C.separarMarcas(radarLinhas); // Cercamp e Isadora: marca propria, nota de outra fabrica
     setRadarMsg(radarDoc.qtd + ' produtos · vendas de ' + periodo.dias + ' dias' +
       (periodo.doRelatorio ? ' (' + App.fmtData(radarDoc.periodoIni) + ' a ' + App.fmtData(radarDoc.periodoFim) + ', lido do relatório)' : ' (campo "Período do relatório")') + ' · importado em ' + App.fmtData(radarDoc.importadoEm) +
       (radarDoc.anteriorEm ? ' (anterior: ' + App.fmtData(radarDoc.anteriorEm) + ')' : '') +
@@ -8959,7 +8960,9 @@ Tupan</textarea>
       if(!ok) return;
     }
     resetCotacao();
-    const nomeForn = /^Sem fornecedor/.test(forn) ? '' : forn;
+    // Marca propria (Cercamp): a cotacao leva o nome de quem emite a nota,
+    // com a marca entre parenteses; so' assim a nota acha o pedido depois.
+    const nomeForn = /^Sem fornecedor/.test(forn) ? '' : (lista[0].l.fornecedorNota || forn);
     $('fornecedorCotacao').value = nomeForn;
     $('fornecedorProdutos').value = nomeForn;
     ultimosEsperados = lista.map(x => ({ codigo: x.l.codigo, produto: x.l.nome, quantidade: x.qtd, precoEsperado: x.l.custo }));

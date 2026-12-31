@@ -2,6 +2,7 @@
 // o limite de pagamento do mes, "faturar a partir de" e a lista impressa.
 const path = require('path');
 const C = require(path.join(__dirname, '..', 'compra-nucleo.js'));
+const R = require(path.join(__dirname, '..', 'radar-nucleo.js'));
 
 let problemas = 0;
 const eq = (nome, a, b) => {
@@ -67,6 +68,19 @@ const comp = C.comprometidoPorMes([
   { 'PISOS A': { dias: [28, 56] } }, '2026-12-31');
 eq('pedido em aberto e "pedido feito" ocupam o mes; entregue, vencido e sem custo nao; fornecedor sem prazo fica a parte',
   comp, { porMes: { '2027-01': 200, '2027-02': 200 }, total: 410, semPrazo: 10 });
+
+// ── Marca propria que fatura por outra fabrica ──
+const FAB = 'CERAMICA BRASILEIRA CERBRAS LTDA', INC = 'INCENOR INDUSTRIA CERAMICA DO NORDESTE LTDA';
+const mp = C.separarMarcas([{ nome: 'PISO A REF. 4604 46X46 (CX2,30MT CERCAMP', fornecedor: FAB, ean: '71' }, { nome: 'PISO IPANEMA 46X46 A CERBRAS', fornecedor: FAB, ean: '72' },
+  { nome: 'PISO A REF. ISA-58070 58X58 (CX2,68MT) ISADORA', fornecedor: INC, ean: '73' }, { nome: 'PISO A REF. PSI-67000 58X58 INCENOR', fornecedor: INC, ean: '74' },
+  { nome: 'ARGAMASSA PARA CERCAMP', fornecedor: 'OUTRA LTDA' }, { nome: 'PISO CERCAMP', fornecedor: '' }]);
+eq('Cercamp e Isadora viram fornecedor proprio; o resto da fabrica fica', mp.map(l => l.fornecedor), ['CERCAMP (Cerbras)', FAB, 'ISADORA (Incenor)', INC, 'OUTRA LTDA', '']);
+eq('separar de novo nao muda nada', C.separarMarcas(mp).map(l => l.fornecedorNota || null), [FAB + ' (CERCAMP)', null, INC + ' (ISADORA)', null, null, null]);
+eq('o nome levado para a cotacao casa com quem emite a nota', [R.nomesCompativeis(mp[0].fornecedorNota, 'Ceramica Brasileira Cerbras Ltda'), R.nomesCompativeis(mp[2].fornecedorNota, INC)], [true, true]);
+const idxM = C.indiceFornecedores(mp);
+eq('a nota vai para a marca pelo codigo de barras, e sem ele fica na fabrica',
+  [C.fornecedorDaNota({ nomeEmitente: FAB, itens: [{ ean: '71' }] }, idxM), C.fornecedorDaNota({ nomeEmitente: FAB, itens: [{ ean: '72' }] }, idxM), C.fornecedorDaNota({ nomeEmitente: FAB, itens: [{ ean: '' }] }, idxM)],
+  ['CERCAMP (Cerbras)', FAB, FAB]);
 
 // ── Impressao ──
 const linha = { codigo: '1', nome: 'PISO <A> CLASSICO', estoque: 0, mediaMes: 1234.567, coberturaDias: 0, sugestao: 2000, valorSugestao: 20000, carteira: { aberto: 24.01 }, faturado: { qtd: 100 } };

@@ -39,6 +39,29 @@
   function nomeForn(v) { return App.normalizarTexto(v).replace(/[^a-z0-9]+/g, ' ').trim(); }
   function rotuloMes(mes) { return MESES[Number(mes.slice(5, 7)) - 1] + '/' + mes.slice(2, 4); }
 
+  /* ---------- 0. Marca propria que fatura por outra fabrica ---------- */
+
+  // A marca aluga o forno e a nota sai pela fabrica: no ERP as duas tem o
+  // mesmo fornecedor, mas a negociacao e' outra. So' o nome do produto
+  // separa. Mesmas regras do dashboard de vendas (Dashboard_Automatico.gs):
+  // mudou aqui, mudar la'. (Stella/Pamesa ficou de fora: as duas estao
+  // ocultas no Radar.)
+  var MARCAS_PROPRIAS = [
+    { fabrica: /\bcerbras\b/, produto: /\bcercamp\b/, nome: 'CERCAMP (Cerbras)', marca: 'CERCAMP' },
+    { fabrica: /^incenor\b/, produto: /\bisa\b|isadora/, nome: 'ISADORA (Incenor)', marca: 'ISADORA' }
+  ];
+  // Muda as linhas do Radar no lugar: fornecedor vira a marca;
+  // fornecedorNota guarda quem emite a nota.
+  function separarMarcas(linhas) {
+    (linhas || []).forEach(function (l) {
+      if (!l.fornecedor || l.fornecedorNota) return;
+      var f = App.normalizarTexto(l.fornecedor), p = App.normalizarTexto(l.nome);
+      var r = MARCAS_PROPRIAS.filter(function (x) { return x.fabrica.test(f) && x.produto.test(p); })[0];
+      if (r) { l.fornecedorNota = l.fornecedor + ' (' + r.marca + ')'; l.fornecedor = r.nome; }
+    });
+    return linhas;
+  }
+
   /* ---------- 1. De qual fornecedor e' a nota, e em que prazo ---------- */
 
   // produtos: [{ ean, fornecedor }] (as linhas do Radar). Codigo de
@@ -229,6 +252,7 @@
   }
 
   var api = {
+    separarMarcas: separarMarcas,
     rotuloMes: rotuloMes, indiceFornecedores: indiceFornecedores, fornecedorDaNota: fornecedorDaNota,
     comprasPorFornecedor: comprasPorFornecedor, prazoHabitual: prazoHabitual, prazosPorFornecedor: prazosPorFornecedor,
     parcelas: parcelas, aPagarPorMes: aPagarPorMes, comprometidoPorMes: comprometidoPorMes,
