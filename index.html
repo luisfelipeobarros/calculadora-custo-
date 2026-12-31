@@ -1168,9 +1168,9 @@ Tupan</textarea>
 <script src="fiscal-nucleo.js?v=5"></script>
 <!-- O catalogo da pesquisa em lote por planilha (aba Concorrentes). -->
 <script src="concorrentes-nucleo.js?v=7"></script>
-<script src="radar-nucleo.js?v=18"></script>
+<script src="radar-nucleo.js?v=19"></script>
 <script src="compra-nucleo.js?v=6"></script>
-<script src="palete-nucleo.js?v=2"></script>
+<script src="palete-nucleo.js?v=3"></script>
 <script src="preco-venda-nucleo.js?v=1"></script>
 <script>
   if (window['pdfjsLib']) {
@@ -8385,7 +8385,7 @@ Tupan</textarea>
   }
   function limiteCarretaT(){ return Number(radarParametros.cargaMaxT) > 0 ? Number(radarParametros.cargaMaxT) : 48; }
   // Tabela de paletes (config/paletes: { linhas: [{ forn, formato, cx,
-  // caixas, kg (da caixa) }] }). Sem ela o Radar segue, com a sugestao em m2 e o aviso
+  // caixas, kgM2 }] }). Sem ela o Radar segue, com a sugestao em m2 e o aviso
   // no botao: melhor que nao calcular nada.
   let radarPaletes = [], radarPaletesErro = '';
   function lerPaletesRadar(){
@@ -8810,7 +8810,7 @@ Tupan</textarea>
   }
   function htmlCarga(daAba, deFora){
     const t = PaleteNucleo.textoCarga(cargaRadar(daAba, deFora));
-    return t ? '<span title="Peso bruto da compra (caixas das notas), com a carreta de ' + fmtQ(limiteCarretaT()) + ' t. Para completar, use Mostrar todos os produtos e digite o reforço.">🚚 <b>' + escapeHtml(t.split(' · ')[0]) + '</b>' + escapeHtml(t.slice(t.split(' · ')[0].length)) + '</span>' : '';
+    return t ? '<span title="Peso bruto da compra (kg por m² das notas), com a carreta de ' + fmtQ(limiteCarretaT()) + ' t. Para completar, use Mostrar todos os produtos e digite o reforço.">🚚 <b>' + escapeHtml(t.split(' · ')[0]) + '</b>' + escapeHtml(t.slice(t.split(' · ')[0].length)) + '</span>' : '';
   }
   // Comprar e Conferir saem por fornecedor, como o relatorio do Etiquetas:
   // uma linha de cabecalho com o fornecedor, quantos itens e o valor, e os
@@ -8993,12 +8993,12 @@ Tupan</textarea>
   let radarPaletesEd = null;
   const brNum = (v) => v == null || v === '' ? '' : String(v).replace('.', ',');
   function totalPalete(l){
-    return !(l.cx > 0 && l.caixas > 0) ? '—' : fmtQ(PaleteNucleo.m2DoPalete(l)) + ' m²' + (l.kg > 0 ? ' · ' + fmtQ(Math.round(l.kg * l.caixas)) + ' kg' : '');
+    return !(l.cx > 0 && l.caixas > 0) ? '—' : fmtQ(PaleteNucleo.m2DoPalete(l)) + ' m²' + (l.kgM2 > 0 ? ' · ' + fmtQ(Math.round(l.kgM2 * PaleteNucleo.m2DoPalete(l))) + ' kg' : '');
   }
   function linhaPalete(l, i){
     return '<tr data-i="' + i + '"><td><input type="text" data-k="forn" value="' + escapeHtml(l.forn || '') + '" aria-label="Fornecedor"></td><td><input type="text" data-k="formato" value="' + escapeHtml(brNum(l.formato)) + '" aria-label="Formato"></td>' +
       '<td><input type="text" inputmode="decimal" data-k="cx" value="' + escapeHtml(brNum(l.cx)) + '" aria-label="m² por caixa"></td><td><input type="text" inputmode="numeric" data-k="caixas" value="' + escapeHtml(brNum(l.caixas)) + '" aria-label="Caixas por palete"></td>' +
-      '<td><input type="text" inputmode="decimal" data-k="kg" value="' + escapeHtml(brNum(l.kg)) + '" aria-label="Peso da caixa em kg"></td><td class="m2">' + totalPalete(l) + '</td><td><button type="button" class="btn secondary mini" data-pal-tirar="' + i + '" title="Tirar esta linha">✕</button></td></tr>';
+      '<td><input type="text" inputmode="decimal" data-k="kgM2" value="' + escapeHtml(brNum(l.kgM2)) + '" aria-label="Peso por m² em kg"></td><td class="m2">' + totalPalete(l) + '</td><td><button type="button" class="btn secondary mini" data-pal-tirar="' + i + '" title="Tirar esta linha">✕</button></td></tr>';
   }
   function renderPaletesRadar(){
     const btn = $('radarPaletesBtn'), painel = $('radarPaletesPainel'), aberto = !!radarPaletesEd;
@@ -9009,8 +9009,8 @@ Tupan</textarea>
     if(!aberto){ painel.innerHTML = ''; return; }
     if(painel.dataset.pronto === '1') return; // redesenho do Radar nao apaga o que esta' sendo digitado
     painel.dataset.pronto = '1';
-    painel.innerHTML = '<p>Caixas por palete e peso bruto da caixa de cada fornecedor. O produto é achado por um trecho do nome do fornecedor, o formato e o m² da caixa que estão no nome dele. Mais de um formato na mesma linha: separe com ponto e vírgula.</p>' +
-      '<div class="rd-pal-rolar"><table class="rd-pal-tab"><thead><tr><th>Fornecedor (trecho do nome)</th><th>Formato</th><th>m² por caixa</th><th>Caixas por palete</th><th>Peso da caixa (kg)</th><th>Palete</th><th></th></tr></thead><tbody>' +
+    painel.innerHTML = '<p>Caixas por palete e peso bruto por m² de cada fornecedor. O produto é achado por um trecho do nome do fornecedor, o formato e o m² da caixa que estão no nome dele. Mais de um formato na mesma linha: separe com ponto e vírgula.</p>' +
+      '<div class="rd-pal-rolar"><table class="rd-pal-tab"><thead><tr><th>Fornecedor (trecho do nome)</th><th>Formato</th><th>m² por caixa</th><th>Caixas por palete</th><th>Peso (kg por m²)</th><th>Palete</th><th></th></tr></thead><tbody>' +
       radarPaletesEd.map(linhaPalete).join('') + '</tbody></table></div>' +
       '<div class="rd-pal-pe"><input type="search" id="rdPalBusca" class="campo-busca" placeholder="Filtrar a tabela..." aria-label="Filtrar a tabela"><button type="button" class="btn secondary mini" data-pal-nova>＋ Linha</button><button type="button" class="btn mini" data-pal-salvar>Salvar paletes</button><button type="button" class="btn secondary mini" data-pal-fechar>Fechar sem salvar</button></div>' +
       (sem.length ? '<p style="margin-top:10px;"><strong>Sem palete na tabela:</strong> ' + sem.slice(0, 15).map(l => escapeHtml(l.nome)).join(' · ') + (sem.length > 15 ? ' e mais ' + (sem.length - 15) : '') + '</p>' : '');
@@ -9031,7 +9031,7 @@ Tupan</textarea>
     }
     if(!t.dataset.k) return;
     const tr = t.closest('tr'), l = radarPaletesEd[Number(tr.dataset.i)];
-    l[t.dataset.k] = t.dataset.k === 'cx' || t.dataset.k === 'caixas' || (t.dataset.k === 'kg' && t.value.trim()) ? App.parseNumeroBR(t.value) : t.value;
+    l[t.dataset.k] = t.dataset.k === 'cx' || t.dataset.k === 'caixas' || (t.dataset.k === 'kgM2' && t.value.trim()) ? App.parseNumeroBR(t.value) : t.value;
     tr.querySelector('.m2').textContent = totalPalete(l);
   });
   $('radarPaletesPainel').addEventListener('click', async (ev) => {
@@ -9039,7 +9039,7 @@ Tupan</textarea>
     if(!b) return;
     if('palFechar' in b.dataset){ fecharPaletes(); return; }
     if('palNova' in b.dataset){
-      radarPaletesEd.push({ forn: '', formato: '', cx: '', caixas: '', kg: '' });
+      radarPaletesEd.push({ forn: '', formato: '', cx: '', caixas: '', kgM2: '' });
       const corpo = $('radarPaletesPainel').querySelector('tbody');
       corpo.insertAdjacentHTML('beforeend', linhaPalete({}, radarPaletesEd.length - 1));
       corpo.lastElementChild.querySelector('input').focus();
@@ -9047,7 +9047,7 @@ Tupan</textarea>
     }
     if('palTirar' in b.dataset){ radarPaletesEd[Number(b.dataset.palTirar)] = null; b.closest('tr').remove(); return; }
     if(!('palSalvar' in b.dataset)) return;
-    const c = PaleteNucleo.conferirTabela(radarPaletesEd.filter(l => l && (l.forn || l.formato || l.cx || l.caixas || l.kg)));
+    const c = PaleteNucleo.conferirTabela(radarPaletesEd.filter(l => l && (l.forn || l.formato || l.cx || l.caixas || l.kgM2)));
     if(c.erros.length){ App.toastErro('Confira a tabela de paletes', new Error(c.erros.slice(0, 4).join('; '))); return; }
     if(!c.linhas.length){ App.toast('A tabela ficou vazia: nada foi salvo.', 'info'); return; }
     b.disabled = true;

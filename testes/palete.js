@@ -33,8 +33,8 @@ eq('sem custo o valor fica vazio', [ls[5].sugestao, ls[5].valorSugestao], [210, 
 eq('aplicar de novo nao arredonda duas vezes; tabela vazia nao mexe', [P.aplicar(ls, tab, { regra: 'cima' })[0].sugestao, P.aplicar([L({})], [], {})[0].sugestao], [70, 100]);
 
 // ── Peso e carga ──
-const tk = [{ forn: 'A', formato: '60x60', cx: 2, caixas: 50, kg: 30 }, { forn: 'A', formato: '50x50', cx: 2.5, caixas: 40, kg: '' }];
-eq('peso e opcional; peso absurdo e erro', [P.conferirTabela(tk).linhas.map(l => l.kg), P.conferirTabela([{ forn: 'A', cx: 2, caixas: 5, kg: 300 }]).erros.length], [[30, null], 1]);
+const tk = [{ forn: 'A', formato: '60x60', cx: 2, caixas: 50, kgM2: 15 }, { forn: 'A', formato: '50x50', cx: 2.5, caixas: 40, kgM2: '' }];
+eq('peso por m2 e opcional; peso de caixa digitado no lugar e erro', [P.conferirTabela(tk).linhas.map(l => l.kgM2), P.conferirTabela([{ forn: 'A', cx: 2, caixas: 5, kgM2: 43.3 }]).erros.length], [[15, null], 1]);
 const lk = P.aplicar([L({ fornecedor: 'A', sugestao: 1000 }), L({ fornecedor: 'A', nome: 'PISO 50X50 (CX2,5M)', sugestao: 500 })], tk, {});
 eq('palete de 100 m2 pesa 1.500 kg; sem peso na tabela, null', [P.pesoDe(lk[0], 100), P.pesoDe(lk[1], 100)], [1500, null]);
 const it = lk.map(l => ({ linha: l, m2: l.sugestao }));
