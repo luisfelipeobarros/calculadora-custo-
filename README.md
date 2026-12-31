@@ -1247,7 +1247,9 @@ sem mudança de tabela. As regras estão no cabeçalho do
   estoque, vendas/mês, cobertura, a caminho (pedido sem nota + faturado),
   sugestão e quantidade em branco.
 - **Linha 💳 do pagamento** (`compra-nucleo.js`, novo): o prazo que mais se
-  repete nos últimos 3 dias de compra e o mês de cada parcela se a
+  repete nos últimos 3 dias de compra (dia com menos de 10% do maior dia
+  de compra do período não conta: é complemento ou amostra; "também usa" =
+  o prazo mais comum do período, se for outro) e o mês de cada parcela se a
   sugestão fosse faturada hoje. Vermelho = o mês passa do limite do Painel
   (60% do objetivo), contando os boletos emitidos e os pedidos que ainda
   não têm nota (carteira em aberto e "Pedido feito", como se faturados

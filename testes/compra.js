@@ -27,12 +27,14 @@ const compras = C.comprasPorFornecedor({ indice, cancelada: ch => ch === 'C',
 eq('dias contados da emissao, em ordem; nota sem boleto e nota cancelada ficam fora', compras, { 'PISOS A LTDA': [{ em: '2026-12-11', dias: [56, 70], valor: 100.5 }] });
 eq('o prazo que mais se repete nos 3 ultimos dias de compra (o quarto nao conta)',
   C.prazoHabitual([compra('2026-12-10', [28, 56]), compra('2026-12-08', [30, 120]), compra('2026-12-01', [28, 56]), compra('2026-11-01', [30, 120]), compra('2026-10-01', [30, 120])]),
-  { dias: [28, 56], vezes: 2, de: 3, ultima: '2026-12-10' });
+  { dias: [28, 56], vezes: 2, de: 3, ultima: '2026-12-10', outro: { dias: [30, 120], vezes: 3, de: 5 } });
 eq('varias notas no mesmo dia sao uma compra: vale a de maior valor',
-  C.prazoHabitual([compra('2026-12-30', [30], 10), compra('2026-12-30', [89], 900), compra('2026-12-30', [30], 20), compra('2026-12-29', [89])]), { dias: [89], vezes: 2, de: 2, ultima: '2026-12-30' });
+  C.prazoHabitual([compra('2026-12-30', [30], 10), compra('2026-12-30', [89], 900), compra('2026-12-30', [30], 20), compra('2026-12-29', [89], 900)]), { dias: [89], vezes: 2, de: 2, ultima: '2026-12-30', outro: null });
 eq('ate 5 dias de diferenca e o mesmo prazo; numero de parcelas diferente nao',
   [C.prazoHabitual([compra('2026-12-15', [28, 57, 84]), compra('2026-11-26', [28, 56, 84]), compra('2026-11-13', [28, 56])]).vezes, C.prazoHabitual([compra('2026-12-15', [28]), compra('2026-12-14', [34])]).vezes], [2, 1]);
-eq('tres prazos diferentes: vale o da compra mais nova', C.prazoHabitual([compra('2026-10-01', [90]), compra('2026-12-01', [28]), compra('2026-11-01', [60])]), { dias: [28], vezes: 1, de: 3, ultima: '2026-12-01' });
+eq('tres prazos diferentes: vale o da compra mais nova', C.prazoHabitual([compra('2026-10-01', [90]), compra('2026-12-01', [28]), compra('2026-11-01', [60])]), { dias: [28], vezes: 1, de: 3, ultima: '2026-12-01', outro: null });
+eq('compra muito pequena (menos de 10% do maior dia) nao define o prazo', (p => [p.dias, p.vezes, p.de])(C.prazoHabitual([compra('2026-12-20', [1], 9), compra('2026-12-18', [1], 9), compra('2026-12-15', [30, 60], 100), compra('2026-12-10', [30, 60], 11)])), [[30, 60], 2, 2]);
+eq('o corte e pela soma do dia: varias notas pequenas no mesmo dia contam', (p => [p.dias, p.de])(C.prazoHabitual([compra('2026-12-20', [28], 6), compra('2026-12-20', [28], 6), compra('2026-12-15', [60], 100)])), [[28], 2]);
 eq('sem compra com boleto nao ha prazo', [C.prazoHabitual([]), C.prazoHabitual(undefined)], [null, null]);
 
 // ── Parcelas ──

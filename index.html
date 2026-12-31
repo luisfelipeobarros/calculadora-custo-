@@ -802,7 +802,7 @@ Tupan</textarea>
           <li>🧾 <strong>faturado</strong>: notas que o fornecedor já emitiu e que ainda não entraram no sistema.</li>
           <li>📦 <strong>recebido</strong>: o que entrou no sistema no último dia de recebimento (notas dos últimos 120 dias, pelo código de barras).</li>
           <li>🛒 <strong>últ. compra</strong>: a última compra segundo o relatório do sistema, com o preço.</li>
-          <li>💳 <strong>pagamento</strong>: o prazo que mais se repete nos últimos 3 dias de compra do fornecedor e o mês de cada parcela se a sugestão fosse faturada hoje.
+          <li>💳 <strong>pagamento</strong>: o prazo que mais se repete nos últimos 3 dias de compra do fornecedor (compra muito pequena não conta) e o mês de cada parcela se a sugestão fosse faturada hoje.
             Fica <strong style="color:var(--loss);">vermelho</strong> o mês que passa do limite do Painel (60% do objetivo), contando os boletos já emitidos e os pedidos ainda sem nota. Valores pelo custo da última compra, sem ST nem frete.</li>
         </ul>
       </details>
@@ -1119,7 +1119,7 @@ Tupan</textarea>
 <!-- O catalogo da pesquisa em lote por planilha (aba Concorrentes). -->
 <script src="concorrentes-nucleo.js?v=7"></script>
 <script src="radar-nucleo.js?v=15"></script>
-<script src="compra-nucleo.js?v=1"></script>
+<script src="compra-nucleo.js?v=2"></script>
 <script src="preco-venda-nucleo.js?v=1"></script>
 <script>
   if (window['pdfjsLib']) {
@@ -8615,7 +8615,8 @@ Tupan</textarea>
     if(!P.pronto) return radarPagCarregando ? '<div class="rd-pag">💳 lendo prazos e limite do mês…</div>' : '';
     const p = P.prazos[forn];
     if(!p) return '<div class="rd-pag">💳 sem nota com boleto nos últimos ' + DIAS_NOTAS_EMITIDAS + ' dias: prazo desconhecido</div>';
-    let h = '<div class="rd-pag"><span title="O prazo que mais se repete nos últimos ' + p.de + ' dia(s) de compra (última em ' + App.fmtData(p.ultima) + ')">💳 <b>' + p.dias.join('/') + ' dias</b> · ' + (p.de === 1 ? 'só 1 compra recente' : p.vezes + ' das ' + p.de + ' últimas compras') + '</span>';
+    let h = '<div class="rd-pag"><span title="O prazo que mais se repete nos últimos ' + p.de + ' dia(s) de compra (última em ' + App.fmtData(p.ultima) + ')">💳 <b>' + p.dias.join('/') + ' dias</b> · ' + (p.de === 1 ? 'só 1 compra recente' : p.vezes === 1 ? 'o prazo varia, este é o da última compra' : p.vezes + ' das ' + p.de + ' últimas compras') +
+      (p.outro ? ' · também usa ' + p.outro.dias.join('/') + ' (' + p.outro.vezes + ' de ' + p.outro.de + ')' : '') + '</span>';
     if(valor > 0){
       const o = { valor: valor, dias: p.dias, emissao: App.hojeISO(), limites: P.limites, aPagar: P.aPagar, comprometido: P.comprometido.porMes };
       const meses = C.mesesDaCompra(o);

@@ -31,6 +31,7 @@
 
   var TOLERANCIA_DIAS = 5;
   var COMPRAS_NA_MODA = 3;
+  var MINIMO_DO_MAIOR = 0.10;
   var BUSCA_MAX_DIAS = 120; // ate' onde procurar a data de "faturar a partir de"
   var MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
@@ -91,22 +92,37 @@
   function mesmoPrazo(a, b) {
     return a.length === b.length && a.every(function (v, i) { return Math.abs(v - b[i]) <= TOLERANCIA_DIAS; });
   }
-  // compras de UM fornecedor -> { dias, vezes, de, ultima } ou null.
+  // compras de UM fornecedor -> { dias, vezes, de, ultima, outro } ou null.
+  // Dia de compra pequeno (menos de 10% do maior dia do periodo) nao conta:
+  // e' complemento, amostra ou acerto, muitas vezes pago 'a vista, e
+  // dizia "1 dia" de um fornecedor que vende parcelado.
+  // outro = o prazo mais comum do periodo inteiro, quando e' diferente do
+  // escolhido (fornecedor que fatura por duas empresas, cada uma com o seu).
   function prazoHabitual(compras, quantas) {
-    var porDia = {}, dias = [];
+    var porDia = {};
     (compras || []).forEach(function (c) {
       if (!c.dias.length) return;
-      if (!porDia[c.em]) { porDia[c.em] = c; dias.push(c.em); }
-      else if (c.valor > porDia[c.em].valor) porDia[c.em] = c;
+      var d = porDia[c.em] || (porDia[c.em] = { em: c.em, dias: c.dias, maior: c.valor, total: 0 });
+      d.total += c.valor;
+      if (c.valor > d.maior) { d.maior = c.valor; d.dias = c.dias; }
     });
-    var ult = dias.sort().reverse().slice(0, quantas || COMPRAS_NA_MODA).map(function (d) { return porDia[d]; });
-    if (!ult.length) return null;
-    var melhor = null;
-    ult.forEach(function (c) { // empate: vale a mais nova (vem primeiro)
-      var vezes = ult.filter(function (x) { return mesmoPrazo(c.dias, x.dias); }).length;
-      if (!melhor || vezes > melhor.vezes) melhor = { dias: c.dias, vezes: vezes };
-    });
-    return { dias: melhor.dias, vezes: melhor.vezes, de: ult.length, ultima: ult[0].em };
+    var dias = Object.keys(porDia).map(function (k) { return porDia[k]; });
+    if (!dias.length) return null;
+    var maiorDia = Math.max.apply(null, dias.map(function (d) { return d.total; }));
+    dias = dias.filter(function (d) { return d.total >= MINIMO_DO_MAIOR * maiorDia; })
+      .sort(function (a, b) { return b.em.localeCompare(a.em); });
+    function moda(lista) { // empate: vale a mais nova (vem primeiro)
+      var m = null;
+      lista.forEach(function (c) {
+        var vezes = lista.filter(function (x) { return mesmoPrazo(c.dias, x.dias); }).length;
+        if (!m || vezes > m.vezes) m = { dias: c.dias, vezes: vezes, de: lista.length };
+      });
+      return m;
+    }
+    var r = moda(dias.slice(0, quantas || COMPRAS_NA_MODA)), geral = moda(dias);
+    r.ultima = dias[0].em;
+    r.outro = (geral.vezes > 1 && !mesmoPrazo(geral.dias, r.dias)) ? geral : null;
+    return r;
   }
   function prazosPorFornecedor(compras) {
     var p = {};
