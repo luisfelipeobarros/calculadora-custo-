@@ -632,7 +632,7 @@
         'Em carteira': l.carteira ? l.carteira.qtd : 0, 'Pedido em': l.carteira && l.carteira.em ? l.carteira.em : '',
         'Faturado': l.faturado ? l.faturado.qtd : 0, 'Faturado em': l.faturado && l.faturado.em ? l.faturado.em : '',
         'Recebido em': l.recebido && l.recebido.em ? l.recebido.em : '', 'Qtd recebida': l.recebido ? l.recebido.qtd : '',
-        'Sugestão': l.sugestao, 'Paletes': l.palete ? l.palete.qtd : '', 'm² por palete': l.palete ? l.palete.m2 : '', 'Custo unit.': l.custo == null ? '' : l.custo, 'Valor sugerido': l.valorSugestao == null ? '' : l.valorSugestao,
+        'Sugestão': l.sugestao, 'Paletes': l.palete ? l.palete.qtd : '', 'm² por palete': l.palete ? l.palete.m2 : '', 'Peso (kg)': l.palete && l.palete.kg > 0 && l.sugestao > 0 ? Math.round(l.sugestao / l.palete.cx * l.palete.kg) : '', 'Custo unit.': l.custo == null ? '' : l.custo, 'Valor sugerido': l.valorSugestao == null ? '' : l.valorSugestao,
         'Situação': [l.flags.comprar ? 'comprar' : '', l.flags.emFalta ? 'em falta' : '', l.flags.conferir ? 'conferir (venda concentrada)' : '', l.flags.chegando ? 'chegando' : '', l.flags.baixoGiro ? 'baixo giro' : '', l.flags.pedidoAntigo ? 'pedido antigo (sem nota)' : '', l.flags.pedidoFeito ? 'pedido feito' : '', l.eanRepetido ? 'barras repetido' : ''].filter(Boolean).join(', ')
       };
     });

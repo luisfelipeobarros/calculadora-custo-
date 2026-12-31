@@ -32,5 +32,16 @@ eq('sem falta nao ha palete a comprar; sem tabela fica em m2 com aviso; o que na
 eq('sem custo o valor fica vazio', [ls[5].sugestao, ls[5].valorSugestao], [210, null]);
 eq('aplicar de novo nao arredonda duas vezes; tabela vazia nao mexe', [P.aplicar(ls, tab, { regra: 'cima' })[0].sugestao, P.aplicar([L({})], [], {})[0].sugestao], [70, 100]);
 
+// ── Peso e carga ──
+const tk = [{ forn: 'A', formato: '60x60', cx: 2, caixas: 50, kg: 30 }, { forn: 'A', formato: '50x50', cx: 2.5, caixas: 40, kg: '' }];
+eq('peso e opcional; peso absurdo e erro', [P.conferirTabela(tk).linhas.map(l => l.kg), P.conferirTabela([{ forn: 'A', cx: 2, caixas: 5, kg: 300 }]).erros.length], [[30, null], 1]);
+const lk = P.aplicar([L({ fornecedor: 'A', sugestao: 1000 }), L({ fornecedor: 'A', nome: 'PISO 50X50 (CX2,5M)', sugestao: 500 })], tk, {});
+eq('palete de 100 m2 pesa 1.500 kg; sem peso na tabela, null', [P.pesoDe(lk[0], 100), P.pesoDe(lk[1], 100)], [1500, null]);
+const it = lk.map(l => ({ linha: l, m2: l.sugestao }));
+eq('carga: 15 t numa carreta de 20 faltam 5 t, que sao 3 paletes; item sem peso e contado', P.carga(it, 20000), { kg: 15000, semPeso: 1, cheias: 0, resto: 15000, falta: 5000, paletes: 3 });
+eq('carga maior que a carreta: uma cheia e o resto; exata nao falta nada', [(c => [c.cheias, c.resto, c.falta])(P.carga(it, 12000)), (c => [c.cheias, c.resto, c.falta])(P.carga(it, 15000))], [[1, 3000, 9000], [1, 0, 0]]);
+eq('texto da carga', [P.textoCarga(P.carga(it, 20000)), P.textoCarga(P.carga([it[0]], 12000)), P.textoCarga(P.carga([it[1]], 12000))],
+  ['15,0 t · faltam 5,0 t para fechar a carreta (cerca de 3 paletes) · 1 item(ns) sem peso', '15,0 t · 1 carreta cheia + 3,0 t · faltam 9,0 t para fechar a próxima (cerca de 6 paletes)', '']);
+
 console.log(problemas ? '  >>> ' + problemas + ' PROBLEMA(S)' : '  >>> tudo certo');
 process.exitCode = problemas ? 1 : 0;

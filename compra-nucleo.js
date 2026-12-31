@@ -228,7 +228,7 @@
   // Quanto ja' vem: pedido sem nota + nota que ainda nao entrou.
   function aCaminho(l) { return ((l.carteira && l.carteira.aberto) || 0) + ((l.faturado && l.faturado.qtd) || 0); }
 
-  // o: { fornecedor, hoje, hora, estoqueDe, titulo, prazo, avisoPagamento, loja }
+  // o: { fornecedor, hoje, hora, estoqueDe, titulo, prazo, avisoPagamento, loja, carga }
   function htmlImpressao(linhas, o) {
     var e = App.escapeHtml, lista = linhas || [];
     var total = App.centavos(lista.reduce(function (s, l) { return s + (l.valorSugestao || 0); }, 0));
@@ -248,7 +248,7 @@
           '<td class="rl-q">' + (vem > 0 ? q(vem) : '—') + '</td>' +
           '<td class="rl-q">' + (l.sugestao > 0 ? '<b>' + q(l.sugestao) + '</b>' + (l.palete && l.palete.qtd ? '<br>' + l.palete.qtd + ' pal.' : '') : '—') + '</td><td class="rl-anotar"></td></tr>';
       }).join('') + '</tbody></table>' +
-      '<div class="rl-vazio">' + lista.length + ' produto(s)' + (total > 0 ? ' · sugestão de compra: <b>' + e(App.brl(total)) + '</b> (custo da última compra, sem ST nem frete)' : '') + '</div></div>';
+      '<div class="rl-vazio">' + lista.length + ' produto(s)' + (total > 0 ? ' · sugestão de compra: <b>' + e(App.brl(total)) + '</b> (custo da última compra, sem ST nem frete)' : '') + (o.carga ? '<br>Carga: ' + e(o.carga) : '') + '</div></div>';
   }
 
   var api = {

@@ -15,6 +15,9 @@
      1. Regra 'cima': sempre o suficiente para cobrir a falta.
    - Produto em que UM palete ja' passaria dos dias de baixo giro sai de
      Comprar e vai para Conferir: a compra pode nao valer a pena.
+   - A linha pode trazer o peso bruto da CAIXA (kg), tirado das notas. Com
+     ele o Radar soma o peso da compra e diz quanto falta para fechar a
+     carreta. Sem peso, o item e' contado a parte, nunca estimado.
    - Sem palete na tabela, a sugestao fica em m2, como era, e a tela
      avisa. Nada e' arredondado por um palpite.
 
@@ -71,10 +74,12 @@
       if (!texto(l.forn)) { r.erros.push(onde + ': falta o fornecedor'); return; }
       if (!(cx > 0 && cx < 10)) { r.erros.push(onde + ': m² por caixa inválido'); return; }
       if (!(caixas > 0 && caixas === Math.round(caixas))) { r.erros.push(onde + ': caixas por palete tem de ser um número inteiro'); return; }
+      var temKg = l.kg !== '' && l.kg != null, kg = temKg ? num(l.kg) : null;
+      if (temKg && !(kg > 0 && kg < 100)) { r.erros.push(onde + ': peso da caixa inválido'); return; }
       var ch = [texto(l.forn), formatosDaLinha(l.formato).join(), cx].join('|');
       if (vistos[ch]) { r.erros.push(onde + ': repetida'); return; }
       vistos[ch] = 1;
-      r.linhas.push({ forn: String(l.forn).trim(), formato: String(l.formato || '').trim(), cx: cx, caixas: caixas });
+      r.linhas.push({ forn: String(l.forn).trim(), formato: String(l.formato || '').trim(), cx: cx, caixas: caixas, kg: kg });
     });
     return r;
   }
@@ -82,10 +87,10 @@
   // Indice pronto da tabela, para nao refazer as contas a cada produto.
   function preparar(tabela) {
     return conferirTabela(tabela).linhas.map(function (l) {
-      return { forn: ' ' + texto(l.forn) + ' ', formatos: formatosDaLinha(l.formato), cx: l.cx, caixas: l.caixas, m2: m2DoPalete(l) };
+      return { forn: ' ' + texto(l.forn) + ' ', formatos: formatosDaLinha(l.formato), cx: l.cx, caixas: l.caixas, m2: m2DoPalete(l), kg: l.kg };
     });
   }
-  // produto: { nome, fornecedor, fornecedorNota }. -> { caixas, cx, m2 } ou null.
+  // produto: { nome, fornecedor, fornecedorNota }. -> { caixas, cx, m2, kg (da caixa, ou null) } ou null.
   // Mesma caixa em dois formatos do fornecedor (Karina 75x75 e 57x57):
   // decide o formato; se o nome nao diz, ninguem adivinha. Formato que a
   // tabela nao lista tambem nao vale, mesmo com a caixa igual: outro
@@ -98,7 +103,7 @@
     if (noFormato.length) c = noFormato;
     else if (cx == null || fmt) return null;
     if (!c.length || c.some(function (l) { return l.caixas !== c[0].caixas || l.cx !== c[0].cx; })) return null;
-    return { caixas: c[0].caixas, cx: c[0].cx, m2: c[0].m2 };
+    return { caixas: c[0].caixas, cx: c[0].cx, m2: c[0].m2, kg: c[0].kg };
   }
 
   function quantosPaletes(falta, m2, regra) {
@@ -117,7 +122,7 @@
       if (l.palete || l.semPalete || (op.ehPiso && !op.ehPiso(l))) return;
       var p = paleteDoProduto(l, t);
       if (!p) { l.semPalete = true; return; }
-      l.palete = { m2: p.m2, caixas: p.caixas, cx: p.cx, qtd: quantosPaletes(l.sugestao, p.m2, op.regra), falta: l.sugestao };
+      l.palete = { m2: p.m2, caixas: p.caixas, cx: p.cx, kg: p.kg, qtd: quantosPaletes(l.sugestao, p.m2, op.regra), falta: l.sugestao };
       if (!l.palete.qtd) return;
       l.sugestao = r2(l.palete.qtd * p.m2);
       l.valorSugestao = l.custo != null ? App.centavos(l.sugestao * l.custo) : null;
@@ -128,12 +133,45 @@
     return linhas;
   }
 
+  // Peso bruto de `m2` metros do produto, em kg; null se nao se sabe.
+  function pesoDe(linha, m2) {
+    var p = linha && linha.palete;
+    return p && p.kg > 0 && p.cx > 0 ? m2 / p.cx * p.kg : null;
+  }
+  // itens: [{ linha, m2 }]; limiteKg = quanto a carreta leva.
+  // -> { kg, semPeso (itens), cheias (carretas completas), resto, falta, paletes }
+  //    falta = kg para completar a ultima carreta; paletes = quantos paletes
+  //    do peso medio desta compra cabem nessa falta.
+  function carga(itens, limiteKg) {
+    var r = { kg: 0, semPeso: 0, cheias: 0, resto: 0, falta: 0, paletes: 0 }, qtdPal = 0;
+    (itens || []).forEach(function (i) {
+      if (!(i.m2 > 0)) return;
+      var kg = pesoDe(i.linha, i.m2);
+      if (kg == null) { r.semPeso++; return; }
+      r.kg += kg; qtdPal += i.m2 / i.linha.palete.m2;
+    });
+    r.kg = Math.round(r.kg);
+    if (!(limiteKg > 0) || !r.kg) return r;
+    r.cheias = Math.floor(r.kg / limiteKg);
+    r.resto = r.kg - r.cheias * limiteKg;
+    r.falta = r.resto > 0 ? limiteKg - r.resto : 0;
+    r.paletes = qtdPal > 0 ? Math.floor(r.falta / (r.kg / qtdPal)) : 0;
+    return r;
+  }
+  function toneladas(kg) { return (kg / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' t'; }
+  function textoCarga(c) {
+    if (!c || !c.kg) return '';
+    return toneladas(c.kg) + (c.cheias ? ' · ' + c.cheias + (c.cheias === 1 ? ' carreta cheia' : ' carretas cheias') + (c.resto ? ' + ' + toneladas(c.resto) : '') : '') +
+      (c.falta ? ' · faltam ' + toneladas(c.falta) + ' para ' + (c.cheias ? 'fechar a próxima' : 'fechar a carreta') + (c.paletes ? ' (cerca de ' + plural(c.paletes) + ')' : '') : '') +
+      (c.semPeso ? ' · ' + c.semPeso + ' item(ns) sem peso' : '');
+  }
+
   function plural(n) { return n + (n === 1 ? ' palete' : ' paletes'); }
 
   var api = {
     REGRAS: REGRAS, m2DaCaixa: m2DaCaixa, formatoDoNome: formatoDoNome, formatosDaLinha: formatosDaLinha,
     m2DoPalete: m2DoPalete, conferirTabela: conferirTabela, preparar: preparar, paleteDoProduto: paleteDoProduto,
-    quantosPaletes: quantosPaletes, aplicar: aplicar, plural: plural
+    quantosPaletes: quantosPaletes, aplicar: aplicar, pesoDe: pesoDe, carga: carga, textoCarga: textoCarga, plural: plural
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else global.PaleteNucleo = api;

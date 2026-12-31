@@ -811,6 +811,7 @@ Tupan</textarea>
           <ul>
             <li><strong>Venda por dia</strong>: a venda do período dividida pelos dias. Com <strong>Corrigir pela falta</strong> ligado, quem ficou zerado divide só pelos dias com estoque (no mínimo 30), para a falta não parecer pouca venda.</li>
             <li><strong>Palete fechado</strong>: em piso, revestimento e porcelanato a sugestão vira paletes inteiros, conforme <strong>Arredondar o palete</strong>. As caixas por palete estão no botão <strong>📦 Paletes</strong>. Se um palete só já passa dos dias de baixo giro, o produto vai para <strong>Conferir</strong>.</li>
+            <li><strong>🚚 Carga</strong>: o peso da compra de cada fornecedor e quanto falta para fechar a carreta, pelo <strong>Limite da carreta</strong>. O reforço digitado entra na conta.</li>
             <li><strong>Carteira</strong>: itens de cotação com status "pedido", ainda sem nota.</li>
             <li><strong>Faturado</strong>: notas já emitidas que ainda não entraram no sistema, pelo código de barras.</li>
             <li><strong>Coluna Vendas</strong>: o número maior é a venda do período; embaixo, a média por mês (já corrigida, quando faltou estoque).</li>
@@ -858,6 +859,7 @@ Tupan</textarea>
         <div><label for="rdGiroCarencia" class="rd-rot" title="O que chegou há até estes dias não conta como estoque parado, nem no valor">Chegou há pouco: até (dias)</label><input type="number" id="rdGiroCarencia" value="60" min="0" step="1" class="rd-num"></div>
         <div><label for="rdMinimo" class="rd-rot">Compra mínima (unid.)</label><input type="number" id="rdMinimo" value="1" min="0" step="1" class="rd-num"></div>
         <div><label for="rdPalete" class="rd-rot" title="Como a sugestão de piso vira palete fechado. Mais próximo: pode ficar um pouco abaixo da falta, no mínimo 1 palete. Para cima: sempre cobre a falta.">Arredondar o palete</label><select id="rdPalete" class="rd-num" style="width:150px;"><option value="proximo">Mais próximo</option><option value="cima">Sempre para cima</option></select></div>
+        <div><label for="rdCarga" class="rd-rot" title="Quanto uma carreta leva, em toneladas. A faixa de cada fornecedor mostra o peso da compra e quanto falta para fechar.">Limite da carreta (t)</label><input type="number" id="rdCarga" value="48" min="1" step="any" class="rd-num"></div>
         <div><label for="rdPedidoVelho" class="rd-rot" title="Pedido na carteira sem nota há mais que isto é cotação que ninguém atualizou: sai de Chegando e não desconta da compra">Pedido antigo (dias)</label><input type="number" id="rdPedidoVelho" value="60" min="1" step="1" class="rd-num"></div>
         <div><label for="rdMinVendas" class="rd-rot" title="Com menos vendas feitas que isto, a quantidade vendida pode ser um pedido só: a sugestão vai para Conferir">Mín. vendas feitas</label><input type="number" id="rdMinVendas" value="3" min="0" step="1" class="rd-num"></div>
         <div><span class="rd-rot">Média</span><label for="rdCorrigir" title="Divide a venda só pelos dias em que havia estoque (no mínimo 30). Venda concentrada e encomenda não são corrigidas." style="display:flex; align-items:center; gap:6px; padding:8px 0; font-size:14px; cursor:pointer;"><input type="checkbox" id="rdCorrigir" checked style="width:auto;"> Corrigir pela falta</label></div>
@@ -1166,9 +1168,9 @@ Tupan</textarea>
 <script src="fiscal-nucleo.js?v=5"></script>
 <!-- O catalogo da pesquisa em lote por planilha (aba Concorrentes). -->
 <script src="concorrentes-nucleo.js?v=7"></script>
-<script src="radar-nucleo.js?v=17"></script>
-<script src="compra-nucleo.js?v=5"></script>
-<script src="palete-nucleo.js?v=1"></script>
+<script src="radar-nucleo.js?v=18"></script>
+<script src="compra-nucleo.js?v=6"></script>
+<script src="palete-nucleo.js?v=2"></script>
 <script src="preco-venda-nucleo.js?v=1"></script>
 <script>
   if (window['pdfjsLib']) {
@@ -8368,6 +8370,7 @@ Tupan</textarea>
     $('rdGiroCarencia').value = radarParametros.baixoGiroCarencia;
     $('rdMinimo').value = radarParametros.compraMinima;
     $('rdPalete').value = radarParametros.paleteRegra === 'cima' ? 'cima' : 'proximo';
+    $('rdCarga').value = limiteCarretaT();
     $('rdMinVendas').value = radarParametros.minVendasFeitas;
     $('rdPedidoVelho').value = radarParametros.pedidoVelhoDias;
     $('rdCorrigir').checked = radarParametros.corrigirFalta !== false;
@@ -8380,8 +8383,9 @@ Tupan</textarea>
       mostrarParametrosRadar();
     }).catch(e => console.error('parâmetros do radar:', e));
   }
+  function limiteCarretaT(){ return Number(radarParametros.cargaMaxT) > 0 ? Number(radarParametros.cargaMaxT) : 48; }
   // Tabela de paletes (config/paletes: { linhas: [{ forn, formato, cx,
-  // caixas }] }). Sem ela o Radar segue, com a sugestao em m2 e o aviso
+  // caixas, kg (da caixa) }] }). Sem ela o Radar segue, com a sugestao em m2 e o aviso
   // no botao: melhor que nao calcular nada.
   let radarPaletes = [], radarPaletesErro = '';
   function lerPaletesRadar(){
@@ -8398,12 +8402,12 @@ Tupan</textarea>
       .then(() => { Object.assign(radarParametros, campos); return true; })
       .catch(e => { App.toastErro('Erro ao guardar os parâmetros', e); mostrarParametrosRadar(); return false; });
   }
-  ['rdPeriodo', 'rdCobertura', 'rdBaixoGiro', 'rdGiroCarencia', 'rdMinimo', 'rdPalete', 'rdMinVendas', 'rdPedidoVelho', 'rdCorrigir'].forEach(id => $(id).addEventListener('change', () => {
+  ['rdPeriodo', 'rdCobertura', 'rdBaixoGiro', 'rdGiroCarencia', 'rdMinimo', 'rdPalete', 'rdCarga', 'rdMinVendas', 'rdPedidoVelho', 'rdCorrigir'].forEach(id => $(id).addEventListener('change', () => {
     gravarParametrosRadar({
       periodoDias: Math.max(1, Number($('rdPeriodo').value) || 60), coberturaDias: Math.max(1, Number($('rdCobertura').value) || 30),
       baixoGiroDias: Math.max(1, Number($('rdBaixoGiro').value) || 180), baixoGiroCarencia: $('rdGiroCarencia').value === '' ? 60 : Math.max(0, Number($('rdGiroCarencia').value) || 0), compraMinima: Math.max(0, Number($('rdMinimo').value) || 0),
       minVendasFeitas: Math.max(0, Number($('rdMinVendas').value) || 0), pedidoVelhoDias: Math.max(1, Number($('rdPedidoVelho').value) || 60),
-      corrigirFalta: $('rdCorrigir').checked, paleteRegra: $('rdPalete').value
+      corrigirFalta: $('rdCorrigir').checked, paleteRegra: $('rdPalete').value, cargaMaxT: Number($('rdCarga').value) > 0 ? Number($('rdCarga').value) : 48
     }).then(gravou => {
       // Só recalcula sobre uma carga que deu certo: depois de "O Radar NÃO
       // foi calculado" (cotações ou notas não vieram), mexer num parâmetro
@@ -8796,6 +8800,18 @@ Tupan</textarea>
   function itemCotavelRadar(l){
     return !!l && l.sugestao > 0 && !(l.flags && l.flags.pedidoFeito);
   }
+  // Peso do que "Criar cotação" levaria: as sugestoes da aba e o reforco
+  // digitado nos produtos de fora dela.
+  function cargaRadar(daAba, deFora){
+    const itens = daAba.filter(itemCotavelRadar).map(l => ({ linha: l, m2: l.sugestao }))
+      .concat(deFora.filter(l => radarReforco[l.codigo] > 0).map(l => ({ linha: l, m2: radarReforco[l.codigo] })));
+    // So' ha' o que pesar onde ha' piso com palete; o resto nao vira aviso.
+    return itens.some(i => i.linha.palete) ? PaleteNucleo.carga(itens, limiteCarretaT() * 1000) : null;
+  }
+  function htmlCarga(daAba, deFora){
+    const t = PaleteNucleo.textoCarga(cargaRadar(daAba, deFora));
+    return t ? '<span title="Peso bruto da compra (caixas das notas), com a carreta de ' + fmtQ(limiteCarretaT()) + ' t. Para completar, use Mostrar todos os produtos e digite o reforço.">🚚 <b>' + escapeHtml(t.split(' · ')[0]) + '</b>' + escapeHtml(t.slice(t.split(' · ')[0].length)) + '</span>' : '';
+  }
   // Comprar e Conferir saem por fornecedor, como o relatorio do Etiquetas:
   // uma linha de cabecalho com o fornecedor, quantos itens e o valor, e os
   // produtos dele abaixo, em todas as abas. "Criar cotacao" so' onde ha'
@@ -8838,7 +8854,8 @@ Tupan</textarea>
       return {
         cabecalho: '<tr class="rd-forn-cab' + (recolhido ? ' recolhido' : '') + '" data-rd-grupo="' + escapeHtml(g.fornecedor) + '" title="Clique para ' + (recolhido ? 'expandir' : 'recolher') + ' os produtos"><td colspan="7"><span class="rd-seta">▾</span><b>' + escapeHtml(g.fornecedor) + '</b> <span class="mono">· ' + daAba.length + ' produto(s)' +
           (deFora.length ? ' + ' + deFora.length + ' fora da aba' : '') + (comCotacao && valor ? ' · ' + brl(valor) : '') + '</span>' +
-          (comCotacao ? ' <button type="button" class="btn secondary mini" data-rd-cotacao="' + escapeHtml(g.fornecedor) + '" title="Abre a Cotação com estes produtos e quantidades já preenchidos">📝 Criar cotação</button>' : '') + botaoTodos + botaoImprimir + botaoOcultar + htmlPagamento(g.fornecedor, abaComCotacao ? aCotar : 0) + '</td></tr>',
+          (comCotacao ? ' <button type="button" class="btn secondary mini" data-rd-cotacao="' + escapeHtml(g.fornecedor) + '" title="Abre a Cotação com estes produtos e quantidades já preenchidos">📝 Criar cotação</button>' : '') + botaoTodos + botaoImprimir + botaoOcultar + htmlPagamento(g.fornecedor, abaComCotacao ? aCotar : 0) +
+          '<div class="rd-pag" data-rd-carga="' + nomeAttr + '">' + (comCotacao ? htmlCarga(daAba, deFora) : '') + '</div></td></tr>',
         linhas: recolhido ? [] : R.ordenar(daAba, radarAba).concat(deFora)
       };
     });
@@ -8975,11 +8992,13 @@ Tupan</textarea>
   // do palete e' calculado, para fechar com a nota.
   let radarPaletesEd = null;
   const brNum = (v) => v == null || v === '' ? '' : String(v).replace('.', ',');
+  function totalPalete(l){
+    return !(l.cx > 0 && l.caixas > 0) ? '—' : fmtQ(PaleteNucleo.m2DoPalete(l)) + ' m²' + (l.kg > 0 ? ' · ' + fmtQ(Math.round(l.kg * l.caixas)) + ' kg' : '');
+  }
   function linhaPalete(l, i){
-    const m2 = Number(l.cx) > 0 && Number(l.caixas) > 0 ? fmtQ(PaleteNucleo.m2DoPalete(l)) + ' m²' : '—';
     return '<tr data-i="' + i + '"><td><input type="text" data-k="forn" value="' + escapeHtml(l.forn || '') + '" aria-label="Fornecedor"></td><td><input type="text" data-k="formato" value="' + escapeHtml(brNum(l.formato)) + '" aria-label="Formato"></td>' +
       '<td><input type="text" inputmode="decimal" data-k="cx" value="' + escapeHtml(brNum(l.cx)) + '" aria-label="m² por caixa"></td><td><input type="text" inputmode="numeric" data-k="caixas" value="' + escapeHtml(brNum(l.caixas)) + '" aria-label="Caixas por palete"></td>' +
-      '<td class="m2">' + m2 + '</td><td><button type="button" class="btn secondary mini" data-pal-tirar="' + i + '" title="Tirar esta linha">✕</button></td></tr>';
+      '<td><input type="text" inputmode="decimal" data-k="kg" value="' + escapeHtml(brNum(l.kg)) + '" aria-label="Peso da caixa em kg"></td><td class="m2">' + totalPalete(l) + '</td><td><button type="button" class="btn secondary mini" data-pal-tirar="' + i + '" title="Tirar esta linha">✕</button></td></tr>';
   }
   function renderPaletesRadar(){
     const btn = $('radarPaletesBtn'), painel = $('radarPaletesPainel'), aberto = !!radarPaletesEd;
@@ -8990,8 +9009,8 @@ Tupan</textarea>
     if(!aberto){ painel.innerHTML = ''; return; }
     if(painel.dataset.pronto === '1') return; // redesenho do Radar nao apaga o que esta' sendo digitado
     painel.dataset.pronto = '1';
-    painel.innerHTML = '<p>Caixas por palete de cada fornecedor. O produto é achado por um trecho do nome do fornecedor, o formato e o m² da caixa que estão no nome dele. Mais de um formato na mesma linha: separe com ponto e vírgula.</p>' +
-      '<div class="rd-pal-rolar"><table class="rd-pal-tab"><thead><tr><th>Fornecedor (trecho do nome)</th><th>Formato</th><th>m² por caixa</th><th>Caixas por palete</th><th>m² do palete</th><th></th></tr></thead><tbody>' +
+    painel.innerHTML = '<p>Caixas por palete e peso bruto da caixa de cada fornecedor. O produto é achado por um trecho do nome do fornecedor, o formato e o m² da caixa que estão no nome dele. Mais de um formato na mesma linha: separe com ponto e vírgula.</p>' +
+      '<div class="rd-pal-rolar"><table class="rd-pal-tab"><thead><tr><th>Fornecedor (trecho do nome)</th><th>Formato</th><th>m² por caixa</th><th>Caixas por palete</th><th>Peso da caixa (kg)</th><th>Palete</th><th></th></tr></thead><tbody>' +
       radarPaletesEd.map(linhaPalete).join('') + '</tbody></table></div>' +
       '<div class="rd-pal-pe"><input type="search" id="rdPalBusca" class="campo-busca" placeholder="Filtrar a tabela..." aria-label="Filtrar a tabela"><button type="button" class="btn secondary mini" data-pal-nova>＋ Linha</button><button type="button" class="btn mini" data-pal-salvar>Salvar paletes</button><button type="button" class="btn secondary mini" data-pal-fechar>Fechar sem salvar</button></div>' +
       (sem.length ? '<p style="margin-top:10px;"><strong>Sem palete na tabela:</strong> ' + sem.slice(0, 15).map(l => escapeHtml(l.nome)).join(' · ') + (sem.length > 15 ? ' e mais ' + (sem.length - 15) : '') + '</p>' : '');
@@ -9012,15 +9031,15 @@ Tupan</textarea>
     }
     if(!t.dataset.k) return;
     const tr = t.closest('tr'), l = radarPaletesEd[Number(tr.dataset.i)];
-    l[t.dataset.k] = t.dataset.k === 'cx' || t.dataset.k === 'caixas' ? App.parseNumeroBR(t.value) : t.value;
-    tr.querySelector('.m2').textContent = l.cx > 0 && l.caixas > 0 ? fmtQ(PaleteNucleo.m2DoPalete(l)) + ' m²' : '—';
+    l[t.dataset.k] = t.dataset.k === 'cx' || t.dataset.k === 'caixas' || (t.dataset.k === 'kg' && t.value.trim()) ? App.parseNumeroBR(t.value) : t.value;
+    tr.querySelector('.m2').textContent = totalPalete(l);
   });
   $('radarPaletesPainel').addEventListener('click', async (ev) => {
     const b = ev.target.closest('button');
     if(!b) return;
     if('palFechar' in b.dataset){ fecharPaletes(); return; }
     if('palNova' in b.dataset){
-      radarPaletesEd.push({ forn: '', formato: '', cx: '', caixas: '' });
+      radarPaletesEd.push({ forn: '', formato: '', cx: '', caixas: '', kg: '' });
       const corpo = $('radarPaletesPainel').querySelector('tbody');
       corpo.insertAdjacentHTML('beforeend', linhaPalete({}, radarPaletesEd.length - 1));
       corpo.lastElementChild.querySelector('input').focus();
@@ -9028,7 +9047,7 @@ Tupan</textarea>
     }
     if('palTirar' in b.dataset){ radarPaletesEd[Number(b.dataset.palTirar)] = null; b.closest('tr').remove(); return; }
     if(!('palSalvar' in b.dataset)) return;
-    const c = PaleteNucleo.conferirTabela(radarPaletesEd.filter(l => l && (l.forn || l.formato || l.cx || l.caixas)));
+    const c = PaleteNucleo.conferirTabela(radarPaletesEd.filter(l => l && (l.forn || l.formato || l.cx || l.caixas || l.kg)));
     if(c.erros.length){ App.toastErro('Confira a tabela de paletes', new Error(c.erros.slice(0, 4).join('; '))); return; }
     if(!c.linhas.length){ App.toast('A tabela ficou vazia: nada foi salvo.', 'info'); return; }
     b.disabled = true;
@@ -9099,6 +9118,13 @@ Tupan</textarea>
     }
     else if(q > 0) radarReforco[inp.dataset.rdReforco] = q;
     else { delete radarReforco[inp.dataset.rdReforco]; inp.value = ''; }
+    // A carga do fornecedor acompanha o reforco, sem redesenhar a lista.
+    const lr = radarLinhas.find(x => x.codigo === inp.dataset.rdReforco), fr = lr && (lr.fornecedor || 'Sem fornecedor');
+    const el = lr && [...document.querySelectorAll('#radarLista [data-rd-carga]')].find(x => x.dataset.rdCarga === fr);
+    if(el){
+      const v = visaoDoRadar(), doForn = (l) => (l.fornecedor || 'Sem fornecedor') === fr;
+      el.innerHTML = htmlCarga(v.lista.filter(doForn), v.visiveis.filter(doForn));
+    }
   });
   // O pedido nasce de uma cotacao: o Radar abre a Cotacao do fornecedor
   // com os produtos da fila, a sugestao como quantidade e o custo da
@@ -9175,7 +9201,8 @@ Tupan</textarea>
     const p = radarPagamento.pronto ? radarPagamento.prazos[forn] : null;
     $('relatorioImpressao').innerHTML = C.htmlImpressao(lista, {
       fornecedor: forn, hoje: App.hojeISO(), hora: App.horaAgora(), estoqueDe: radarDoc && radarDoc.importadoEm,
-      titulo: (radarFornTodos.has(chaveGrupo(forn)) || radarAba === 'todos' ? 'Todos os produtos' : aba) + ($('rdSoPisos').checked ? ' · só pisos' : ''), prazo: p ? p.dias.join('/') : ''
+      titulo: (radarFornTodos.has(chaveGrupo(forn)) || radarAba === 'todos' ? 'Todos os produtos' : aba) + ($('rdSoPisos').checked ? ' · só pisos' : ''), prazo: p ? p.dias.join('/') : '',
+      carga: abaComCotacaoRadar() ? PaleteNucleo.textoCarga(cargaRadar(v.lista.filter(doForn), v.visiveis.filter(doForn))) : ''
     });
     document.body.classList.add('imprimindo');
     const limpar = () => { document.body.classList.remove('imprimindo'); window.removeEventListener('afterprint', limpar); };

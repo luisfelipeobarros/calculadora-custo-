@@ -1282,6 +1282,10 @@ sem mudança de tabela. As regras estão no cabeçalho do
   palete só passa dos dias de baixo giro, o item sai de Comprar e vai para
   Conferir. Produto fora da tabela fica em m², com aviso. O reforço
   digitado também é ajustado para palete fechado.
+- **Carga:** a tabela de paletes tem o peso bruto da caixa. A faixa do
+  fornecedor soma o peso do que iria para a cotação (sugestões e reforço) e
+  diz quanto falta para fechar a carreta (`cargaMaxT`, padrão 48 t). Item sem
+  peso na tabela é contado à parte. O peso também sai na impressão e no Excel.
 - **Leitura:** `duplicatas` por `App.lerComDelta` (completa uma vez por dia
   em cada navegador, depois só o que mudou). Carrega depois da lista; se
   falhar, o Radar segue e só essa linha avisa.
