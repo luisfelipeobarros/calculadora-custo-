@@ -1256,11 +1256,17 @@ sem mudança de tabela. As regras estão no cabeçalho do
   hoje no prazo habitual). "Faturar a partir de" é o primeiro dia em que
   nenhuma parcela cai em mês vermelho. Mês sem objetivo não tem limite.
   Valores pelo custo da última compra, sem ST nem frete.
-- **Marca própria com nota de outra fábrica** (`CompraNucleo.separarMarcas`):
-  Cercamp (nota da Cerbras) e Isadora (nota da Incenor) têm faixa, prazo e
-  cotação próprios no Radar. Quem separa é o nome do produto, com a mesma
-  regra do dashboard de vendas. A cotação leva o nome de quem emite a nota,
-  com a marca entre parênteses: é por ele que a nota acha o pedido.
+- **Marca própria com nota de outra fábrica:** "Cerbras (Cercamp)" e
+  "Incenor (Isadora)" são fornecedores à parte. Nas telas de nota e
+  pagamento quem separa é o produto da nota (`REGRAS_FORNECEDOR`,
+  app-shared.js); no Radar, o nome no ERP (`CompraNucleo.separarMarcas`),
+  com a mesma regra do dashboard de vendas. No Vendas x Compras a marca da
+  regra vale enquanto ninguém vincular o rótulo. A cotação aberta pelo
+  Radar leva o nome de quem emite a nota, com a marca entre parênteses: é
+  por ele que a nota acha o pedido.
+- **Só pisos** (`#rdSoPisos`): a caixa filtra o Radar inteiro (abas, totais,
+  busca, impressão, Excel) pela classe do produto (`R.CLASSES_PISOS`). O
+  relatório não traz grupo nem NCM. A escolha fica no navegador.
 - **Leitura:** `duplicatas` por `App.lerComDelta` (completa uma vez por dia
   em cada navegador, depois só o que mudou). Carrega depois da lista; se
   falhar, o Radar segue e só essa linha avisa.

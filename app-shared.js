@@ -1318,12 +1318,24 @@
      tivesse a sua copia, a Vetrus apareceria separada numa e junta na
      outra.
 
+     O mesmo vale para a marca propria que aluga o forno e fatura pela
+     fabrica: Cercamp (nota da Cerbras) e Isadora (nota da Incenor).
+
      Para acrescentar outra separacao, basta juntar uma regra: o
-     "termo" e' procurado na descricao dos produtos da nota.
+     "termo" (ou o "padrao", quando um texto fixo nao basta) e'
+     procurado na descricao dos produtos da nota. Sem "semTermo", o
+     resto da fabrica fica com o nome da nota. "marca" e' o nome dela
+     na planilha de vendas (Vendas x Compras): vale quando ninguem
+     vinculou o rotulo, senao cairia na marca do CNPJ da fabrica.
+     O Radar separa pelo nome do ERP (compra-nucleo.js, separarMarcas).
      ============================================================ */
 
   var REGRAS_FORNECEDOR = [
-    { fornecedor: 'vetrus', termo: '46x46', comTermo: 'Vetrus (Stela)', semTermo: 'Vetrus (Pamesa)' }
+    { fornecedor: 'vetrus', termo: '46x46', comTermo: 'Vetrus (Stela)', semTermo: 'Vetrus (Pamesa)' },
+    // Na nota: "4604 46x46 A cx 2.3m2" (a Cerbras escreve o nome da linha).
+    { fornecedor: 'cerbras', padrao: /\b4[56]\d\d\s+46x46\b|\bcercamp\b/, comTermo: 'Cerbras (Cercamp)', marca: 'CERCAMP' },
+    // Na nota: "PISO ESMALTADO ... REF. ISA-58010 A".
+    { fornecedor: 'incenor', padrao: /\bisa[- ]?\d|\bisadora\b/, comTermo: 'Incenor (Isadora)', marca: 'ISADORA' }
   ];
 
   // produtos = null significa "nao sei quais sao os produtos" — a nota
@@ -1338,9 +1350,9 @@
       if (alvo.indexOf(norm(r.fornecedor)) === -1) continue;
       if (produtos == null) return nome;
       var tem = produtos.some(function (p) {
-        return norm(p).indexOf(norm(r.termo)) !== -1;
+        return r.padrao ? r.padrao.test(norm(p)) : norm(p).indexOf(norm(r.termo)) !== -1;
       });
-      return tem ? r.comTermo : r.semTermo;
+      return tem ? r.comTermo : (r.semTermo || nome);
     }
     return nome;
   }
@@ -2557,6 +2569,9 @@
   function marcaDoVinculo(cnpj, rotulo, vinculos){
     var v = vinculos || {};
     if(v.porRotulo && v.porRotulo[rotulo] != null) return v.porRotulo[rotulo];
+    // Marca propria sem vinculo gravado: a da regra, nunca a da fabrica.
+    var regra = REGRAS_FORNECEDOR.filter(function(r){ return r.marca && r.comTermo === rotulo; })[0];
+    if(regra) return regra.marca;
     if(v.porCnpj && cnpj && v.porCnpj[cnpj] != null) return v.porCnpj[cnpj];
     return null;
   }

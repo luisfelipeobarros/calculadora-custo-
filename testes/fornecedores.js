@@ -88,6 +88,14 @@ eq('e produtosResumo com lixo no lugar da lista tambem nao vira chute',
 eq('46x46 em outro fornecedor nao aplica a regra',
   m.fornecedorDaNota({ nomeEmitente:'CERAMICA BRASILEIRA CERBRAS LTDA', produtosResumo:['PISO 46x46'] }),
   'CERAMICA BRASILEIRA CERBRAS LTDA');
+// Marca propria que fatura pela fabrica (31/12/2026): textos como vem na nota.
+const CB = 'Ceramica Brasileira Cerbras Ltda', IN = 'INCENOR INDUSTRIA CERAMICA DO NORDESTE LTDA';
+const nf = (nome, p) => m.fornecedorDaNota({ nomeEmitente: nome, produtosResumo: p });
+eq('nota da Cerbras com produto Cercamp', nf(CB, ['01.000001 4604 46x46 A cx 2.3m2']), 'Cerbras (Cercamp)');
+eq('46x46 da propria Cerbras continua Cerbras', nf(CB, ['01.004605 IPANEMA CINZA 46x46 A cx 2.3m2', 'KOBE HD 60x60 A cx 2,88m2']), CB);
+eq('nota da Incenor com referencia ISA', [nf(IN, ['ISA-58010 PISO ESMALTADO 58 X 58 REF. ISA-58010 A']), nf(IN, ['ISA57051 PISO ESMALTADO 32,5 X 57 REF. ISA57050 B'])].join(), 'Incenor (Isadora),Incenor (Isadora)');
+eq('o resto da Incenor fica com o nome da nota', nf(IN, ['PSI-67000 PISO ESMALTADO 58 X 58 REF. PSI-67000 A']), IN);
+eq('sem produtos lidos nao se chuta a marca', [nf(CB, undefined), nf(IN, null)].join(), [CB, IN].join());
 // Maiuscula/minuscula do termo nao pode mudar o resultado.
 eq('o termo casa sem depender de caixa',
   m.fornecedorDaNota({ nomeEmitente:'vetrus', produtosResumo:['piso 46x46 branco'] }),

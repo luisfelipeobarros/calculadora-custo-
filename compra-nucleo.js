@@ -44,11 +44,11 @@
   // A marca aluga o forno e a nota sai pela fabrica: no ERP as duas tem o
   // mesmo fornecedor, mas a negociacao e' outra. So' o nome do produto
   // separa. Mesmas regras do dashboard de vendas (Dashboard_Automatico.gs):
-  // mudou aqui, mudar la'. (Stella/Pamesa ficou de fora: as duas estao
-  // ocultas no Radar.)
+  // mudou aqui, mudar la'. Os nomes sao os de REGRAS_FORNECEDOR
+  // (app-shared.js), que faz o mesmo pelos produtos da NOTA.
   var MARCAS_PROPRIAS = [
-    { fabrica: /\bcerbras\b/, produto: /\bcercamp\b/, nome: 'CERCAMP (Cerbras)', marca: 'CERCAMP' },
-    { fabrica: /^incenor\b/, produto: /\bisa\b|isadora/, nome: 'ISADORA (Incenor)', marca: 'ISADORA' }
+    { fabrica: /\bcerbras\b/, produto: /\bcercamp\b/, nome: 'Cerbras (Cercamp)', marca: 'CERCAMP' },
+    { fabrica: /^incenor\b/, produto: /\bisa\b|isadora/, nome: 'Incenor (Isadora)', marca: 'ISADORA' }
   ];
   // Muda as linhas do Radar no lugar: fornecedor vira a marca;
   // fornecedorNota guarda quem emite a nota.

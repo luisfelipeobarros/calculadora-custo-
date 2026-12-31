@@ -131,6 +131,8 @@
   .rd-tab .mono{ font-family:var(--font-mono); font-size:11px; color:var(--ink-soft); }
   /* Cabecalho do fornecedor: faixa escura, linha grossa e respiro acima,
      para o olho separar um fornecedor do outro na lista comprida. */
+  .rd-sopisos{ display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; font-size:14px; cursor:pointer; }
+  .rd-sopisos input{ width:auto; margin:0; }
   .rd-tab tr.rd-forn-cab td{
     background:var(--ink); color:var(--paper);
     border-top:14px solid var(--paper); border-bottom:3px solid var(--brick);
@@ -818,6 +820,7 @@ Tupan</textarea>
         <div><span class="rd-rot">Média</span><label for="rdCorrigir" title="Divide a venda só pelos dias em que havia estoque (no mínimo 30). Venda concentrada e encomenda não são corrigidas." style="display:flex; align-items:center; gap:6px; padding:8px 0; font-size:14px; cursor:pointer;"><input type="checkbox" id="rdCorrigir" checked style="width:auto;"> Corrigir pela falta</label></div>
       </div>
 
+      <label for="rdSoPisos" id="rdSoPisosRot" class="rd-sopisos" title="Vale para todas as abas, os totais, a busca, a impressão e o Excel. Usa a classe do produto no sistema: piso, revestimento e porcelanato."><input type="checkbox" id="rdSoPisos"> <b>Só pisos, revestimentos e porcelanatos</b> <span class="mono" id="rdSoPisosQtd"></span></label>
       <div class="etq-resumo" id="radarResumo" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:12px;"></div>
 
       <div class="filtros" id="radarChips" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px;"></div>
@@ -1109,7 +1112,7 @@ Tupan</textarea>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" integrity="sha384-Ke0FJhH7LyRqDxZ0wt+/OXV38yfQVu7g9VPEEGjYmB4RVOY/ta04uecRhsMwT7V3" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-<script src="app-shared.js?v=36"></script>
+<script src="app-shared.js?v=37"></script>
 <!-- A formula de custo/margem/preco. Depende do app-shared.js acima. -->
 <script src="calculo-nucleo.js?v=10"></script>
 <!-- As contas do Painel de metas (dias uteis, previsao, limite 60%). -->
@@ -1119,7 +1122,7 @@ Tupan</textarea>
 <!-- O catalogo da pesquisa em lote por planilha (aba Concorrentes). -->
 <script src="concorrentes-nucleo.js?v=7"></script>
 <script src="radar-nucleo.js?v=15"></script>
-<script src="compra-nucleo.js?v=3"></script>
+<script src="compra-nucleo.js?v=4"></script>
 <script src="preco-venda-nucleo.js?v=1"></script>
 <script>
   if (window['pdfjsLib']) {
@@ -8656,6 +8659,7 @@ Tupan</textarea>
     // Fornecedor oculto não entra em contador, valor nem aba.
     const c = R.contar(partesDoRadar().visiveis);
     renderOcultosRadar();
+    renderSoPisos();
     $('radarResumo').innerHTML = [
       ['comprar', 'Comprar', c.comprar + (c.valorComprar ? ' · ' + brl(c.valorComprar) : ''), c.comprar ? 'alerta' : ''],
       ['emFalta', 'Em falta (zerado com venda)', c.emFalta + (c.emFalta ? ' · ' + c.faltaSemPedido + ' sem pedido' : ''), c.faltaSemPedido ? 'alerta' : ''],
@@ -8678,7 +8682,7 @@ Tupan</textarea>
       : '＋ Ver também ' + v.fora.length + ' produto(s) da busca fora desta aba (consultar estoque)';
     if(!lista.length && !v.visiveis.length){
       $('radarLista').innerHTML = '';
-      $('radarListaMsg').textContent = radarLinhas.length ? 'Nada nesta aba com esses filtros.' : '';
+      $('radarListaMsg').textContent = !radarLinhas.length ? '' : 'Nada nesta aba com esses filtros.' + ($('rdSoPisos').checked ? ' A caixa "Só pisos" está marcada: produto de outra classe não aparece, nem na busca.' : '');
       return;
     }
     const daBusca = v.visiveis.length - v.deForn.length;
@@ -8747,7 +8751,7 @@ Tupan</textarea>
     const abaComCotacao = abaComCotacaoRadar();
     const ehFora = (l) => !!(foraCods && foraCods.has(l.codigo));
     const totalPorForn = {};
-    radarLinhas.forEach(l => { const f = l.fornecedor || 'Sem fornecedor'; totalPorForn[f] = (totalPorForn[f] || 0) + 1; });
+    linhasDoRadar().forEach(l => { const f = l.fornecedor || 'Sem fornecedor'; totalPorForn[f] = (totalPorForn[f] || 0) + 1; });
     return R.porFornecedor(lista).map(g => {
       const recolhido = radarRecolhidos.has(chaveGrupo(g.fornecedor));
       const temNome = g.linhas.some(l => !!l.fornecedor);
@@ -8837,8 +8841,34 @@ Tupan</textarea>
     return (linhas || []).filter(l => fornecedores.has(l.fornecedor || 'Sem fornecedor') && !ja.has(l.codigo))
       .sort((a, b) => (b.vendas || 0) - (a.vendas || 0) || (b.estoque || 0) - (a.estoque || 0) || String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
   }
+  // ── "So' pisos" (31/12/2026) ──
+  // Tira do Radar inteiro (abas, totais, busca, impressao, Excel) o que
+  // nao e' piso, revestimento ou porcelanato. Quem diz e' a CLASSE, que o
+  // relatorio ja' traz; ele nao traz o grupo nem o NCM. Relatorio sem
+  // classe: a caixa fica desligada em vez de esvaziar a tela. A escolha
+  // fica neste navegador (cada um com a sua).
+  const RD_SO_PISOS = 'radarSoPisos_v1';
+  let radarSoPisos = false;
+  try{ radarSoPisos = localStorage.getItem(RD_SO_PISOS) === '1'; }catch(e){}
+  const ehPisoRadar = (l) => R.CLASSES_PISOS.indexOf(String(l.classe || '')) !== -1;
+  function linhasDoRadar(){
+    if(!radarSoPisos) return radarLinhas;
+    const pisos = radarLinhas.filter(ehPisoRadar);
+    return pisos.length ? pisos : radarLinhas;
+  }
+  function renderSoPisos(){
+    const n = radarLinhas.filter(ehPisoRadar).length;
+    $('rdSoPisos').disabled = radarLinhas.length > 0 && !n;
+    $('rdSoPisos').checked = radarSoPisos && !$('rdSoPisos').disabled;
+    $('rdSoPisosQtd').textContent = !radarLinhas.length ? '' : n ? n + ' de ' + radarLinhas.length + ' produtos' : 'o relatório importado não traz a classe do produto';
+  }
+  $('rdSoPisos').addEventListener('change', () => {
+    radarSoPisos = $('rdSoPisos').checked;
+    try{ localStorage.setItem(RD_SO_PISOS, radarSoPisos ? '1' : '0'); }catch(e){}
+    renderRadar();
+  });
   function partesDoRadar(){
-    return separarOcultosDoRadar(radarLinhas, radarParametros.fornecedoresOcultos, normalizarTexto);
+    return separarOcultosDoRadar(linhasDoRadar(), radarParametros.fornecedoresOcultos, normalizarTexto);
   }
   function visaoDoRadar(){
     const p = partesDoRadar();
@@ -9007,7 +9037,7 @@ Tupan</textarea>
     const p = radarPagamento.pronto ? radarPagamento.prazos[forn] : null;
     $('relatorioImpressao').innerHTML = C.htmlImpressao(lista, {
       fornecedor: forn, hoje: App.hojeISO(), hora: App.horaAgora(), estoqueDe: radarDoc && radarDoc.importadoEm,
-      titulo: radarFornTodos.has(chaveGrupo(forn)) || radarAba === 'todos' ? 'Todos os produtos' : aba, prazo: p ? p.dias.join('/') : ''
+      titulo: (radarFornTodos.has(chaveGrupo(forn)) || radarAba === 'todos' ? 'Todos os produtos' : aba) + ($('rdSoPisos').checked ? ' · só pisos' : ''), prazo: p ? p.dias.join('/') : ''
     });
     document.body.classList.add('imprimindo');
     const limpar = () => { document.body.classList.remove('imprimindo'); window.removeEventListener('afterprint', limpar); };
@@ -9167,7 +9197,7 @@ Tupan</textarea>
     if(!lista.length){ App.toast('Nada para exportar nesta aba.', 'info'); return; }
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(R.linhasExcel(lista)), (R.ABAS[radarAba] || R.ABAS.todos).rotulo.slice(0, 30));
-    XLSX.writeFile(wb, 'radar ' + radarAba + ' ' + App.hojeISO() + '.xlsx');
+    XLSX.writeFile(wb, 'radar ' + radarAba + ($('rdSoPisos').checked ? ' pisos' : '') + ' ' + App.hojeISO() + '.xlsx');
   });
 
   // ═══════════ PREÇO × VENDA ═══════════

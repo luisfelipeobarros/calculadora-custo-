@@ -84,6 +84,8 @@ const vinculos = {
 eq('vinculo por rotulo vence o por cnpj',
   m.marcaDoVinculo('03428', 'Vetrus (Stela)', vinculos), 'STELLA');
 eq('sem rotulo casado, vale o cnpj', m.marcaDoVinculo('111', 'GOLD MEGAO', vinculos), 'MEGAO');
+eq('marca propria sem vinculo gravado: a dela, nao a do cnpj da fabrica', m.marcaDoVinculo('111', 'Cerbras (Cercamp)', vinculos), 'CERCAMP');
+eq('vinculo gravado pelo rotulo vence a regra', m.marcaDoVinculo('111', 'Cerbras (Cercamp)', { porRotulo: { 'Cerbras (Cercamp)': 'OUTRA' }, porCnpj: {} }), 'OUTRA');
 eq('sem vinculo nenhum: null (nunca chuta)', m.marcaDoVinculo('999', 'ZZZ', vinculos), null);
 
 // ── O cruzamento ─────────────────────────────────────────────
