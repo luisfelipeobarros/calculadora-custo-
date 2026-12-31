@@ -89,7 +89,16 @@ const notas = { C: { noSistema: true, noSistemaEm: '2026-10-14' }, D: { status: 
 const mov = N.movimentos(itensDocs, notas);
 eq('movimentos: faturado soma as notas sem entrada (data da mais recente); recebido = ultima entrada; cancelada fora',
   [mov['7899000000011'].faturado, mov['7899000000011'].recebido, mov['7899000000035'].faturado.qtd, mov['7899000000035'].recebido],
-  [{ qtd: 100, em: '2026-10-20', fornecedor: 'CERAMICA X', numero: '11' }, { qtd: 80, em: '2026-10-14', fornecedor: 'CERAMICA X', numero: '12' }, 12, null]);
+  [{ qtd: 100, em: '2026-10-20', fornecedor: 'CERAMICA X', numero: '11' }, { qtd: 80, em: '2026-10-14', fornecedor: 'CERAMICA X', numero: '12', notas: 1 }, 12, null]);
+{
+  // Duas notas do mesmo produto que entraram no mesmo dia.
+  const nota = (ch, qs) => ({ chave: ch, numero: ch, dataEmissao: '2026-11-25', nomeEmitente: 'F', itens: qs.map(q => ({ ean: '77', qtd: q })) });
+  const est = (em) => ({ noSistema: true, noSistemaEm: em });
+  const rec = N.movimentos([nota('1', [200.5]), nota('2', [100.25]), nota('3', [50])], { 1: est('2026-11-27'), 2: est('2026-11-27'), 3: est('2026-11-10') })['77'].recebido;
+  eq('recebido soma as notas que entraram no mesmo dia, e so as do ultimo dia', [rec.qtd, rec.em, rec.notas, rec.numero], [300.75, '2026-11-27', 2, '1, 2']);
+  const lotes = N.movimentos([nota('9', [60, 40])], { 9: est('2026-11-27') })['77'].recebido;
+  eq('recebido: duas linhas da mesma nota somam e contam uma nota', [lotes.qtd, lotes.notas, lotes.numero], [100, 1, '9']);
+}
 
 // ── O radar ──────────────────────────────────────────────────
 const fichas = { '100': { fornecedor: 'DO MESTRE', custo: 20, venda: 30 }, '200': { fornecedor: 'CERAMICA X', custo: 25, venda: 40 }, '300': { fornecedor: 'CERAMICA X', custo: 10, venda: 15 } };

@@ -273,7 +273,8 @@
   // Itens das NF-e, por codigo de barras:
   // { ean: { faturado: { qtd, em, fornecedor, numero }, recebido: { qtd, em, fornecedor, numero }, ncm } }
   // faturado = notas ainda sem entrada no ERP (soma; data da mais recente);
-  // recebido = a ultima nota que deu entrada (noSistemaEm ou o dia do carimbo).
+  // recebido = o que deu entrada no ULTIMO dia de recebimento (noSistemaEm ou o dia do
+  // carimbo), somando as notas desse dia (`notas` = quantas).
   // notas = UMA entrada por nota do produto: { chave, qtd, em, recebida },
   // com `em` = a data de EMISSAO (sem ela, a da entrada no ERP). E' o que
   // calcularRadar usa para saber de qual pedido cada nota e': a nota
@@ -304,12 +305,22 @@
           }
         } else {
           var em = recebidaEm || doc.dataEmissao || null;
+          var num1 = doc.numero == null ? '' : String(doc.numero);
           if (!m.recebido || (em && (!m.recebido.em || em > m.recebido.em))) {
-            m.recebido = { qtd: qtd, em: em, fornecedor: doc.nomeEmitente || '', numero: doc.numero == null ? '' : String(doc.numero) };
+            m.recebido = { qtd: qtd, em: em, fornecedor: doc.nomeEmitente || '', numero: num1, notas: 1, _chaves: [doc.chave] };
+          } else if (em && em === m.recebido.em) {
+            // Outra nota (ou outra linha) do produto que entrou no MESMO
+            // dia: soma. Antes valia so' a primeira (31/12/2026).
+            m.recebido.qtd = Math.round((m.recebido.qtd + qtd) * 10000) / 10000;
+            if (m.recebido._chaves.indexOf(doc.chave) < 0) {
+              m.recebido._chaves.push(doc.chave); m.recebido.notas++;
+              if (num1) m.recebido.numero += (m.recebido.numero ? ', ' : '') + num1;
+            }
           }
         }
       });
     });
+    Object.keys(mapa).forEach(function (k) { if (mapa[k].recebido) delete mapa[k].recebido._chaves; });
     return mapa;
   }
 

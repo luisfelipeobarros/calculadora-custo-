@@ -143,6 +143,14 @@
   .rd-tab tr.rd-forn-cab.recolhido td .rd-seta{ transform:rotate(-90deg); }
   .rd-tab tr.rd-forn-cab td .btn.secondary{ color:var(--paper); border-color:var(--paper); margin-left:10px; }
   .rd-tab tr.rd-forn-cab td .btn.secondary:hover{ background:var(--paper); color:var(--ink); }
+  /* Prazo do fornecedor e meses em que as parcelas caem. */
+  .rd-tab .rd-pag{ display:flex; gap:6px 8px; flex-wrap:wrap; align-items:center; margin-top:8px; font-family:var(--font-mono); font-size:12px; text-transform:none; letter-spacing:0; color:var(--stripe); cursor:default; }
+  .rd-tab .rd-pag b{ color:var(--paper); }
+  .rd-tab .rd-mes{ border:1px solid var(--stripe); border-radius:3px; padding:1px 7px; white-space:nowrap; }
+  .rd-tab .rd-mes.cheio{ background:#B3261E; border-color:#B3261E; color:#fff; font-weight:700; }
+  /* Relatorio impresso do fornecedor */
+  .rl-compra .rl-c-cod{ width:9%; } .rl-compra .rl-q{ width:10%; } .rl-compra .rl-anotar{ width:13%; border-left:1px solid #bbb; border-right:1px solid #bbb; }
+  .rl-compra .rl-tab td{ padding:6px 5px; }
   /* Produto que a busca achou FORA da aba aberta (consulta de estoque). */
   .rd-tab tr.rd-fora td:first-child{ box-shadow:inset 3px 0 0 var(--ink-soft); }
   .rd-tab tr.rd-fora .prod{ font-weight:500; }
@@ -787,6 +795,17 @@ Tupan</textarea>
         estoque dos pisos no app de Etiquetas. Fornecedor com quem a loja parou, ou de compra diária, pode sair da lista:
         use <strong>🙈 Ocultar</strong> na faixa dele.
       </p>
+      <details class="nota-explicativa" style="display:block; margin-top:6px;">
+        <summary style="cursor:pointer;">O que é cada linha de "Chegando / histórico" e do pagamento</summary>
+        <ul style="margin:6px 0 0; padding-left:20px; line-height:1.6;">
+          <li>📝 <strong>pedido</strong>: item de cotação salva no app com status "pedido". Sem cotação no app, não aparece. "Falta faturar" é o que ainda não tem nota.</li>
+          <li>🧾 <strong>faturado</strong>: notas que o fornecedor já emitiu e que ainda não entraram no sistema.</li>
+          <li>📦 <strong>recebido</strong>: o que entrou no sistema no último dia de recebimento (notas dos últimos 120 dias, pelo código de barras).</li>
+          <li>🛒 <strong>últ. compra</strong>: a última compra segundo o relatório do sistema, com o preço.</li>
+          <li>💳 <strong>pagamento</strong>: o prazo que mais se repete nos últimos 3 dias de compra do fornecedor e o mês de cada parcela se a sugestão fosse faturada hoje.
+            Fica <strong style="color:var(--loss);">vermelho</strong> o mês que passa do limite do Painel (60% do objetivo), contando os boletos já emitidos e os pedidos ainda sem nota. Valores pelo custo da última compra, sem ST nem frete.</li>
+        </ul>
+      </details>
       <div class="msg-mono" id="radarMsg"></div>
 
       <div class="est-controles" id="radarParametros" style="display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin:10px 0;">
@@ -1074,6 +1093,7 @@ Tupan</textarea>
 <!-- ═══════════ DANFE SIMPLIFICADO (sobreposição) ═══════════
      O mesmo documento do Controle de Notas (App.htmlDanfe). Fora do
      .wrap de propósito: na impressão o .wrap some e só ele vai. -->
+<div id="relatorioImpressao" aria-hidden="true"></div>
 <div id="danfeView" style="display:none;">
   <div class="danfe-caixa">
     <div class="no-print" style="display:flex; gap:8px; justify-content:flex-end; margin-bottom:10px;">
@@ -1098,7 +1118,8 @@ Tupan</textarea>
 <script src="fiscal-nucleo.js?v=5"></script>
 <!-- O catalogo da pesquisa em lote por planilha (aba Concorrentes). -->
 <script src="concorrentes-nucleo.js?v=7"></script>
-<script src="radar-nucleo.js?v=14"></script>
+<script src="radar-nucleo.js?v=15"></script>
+<script src="compra-nucleo.js?v=1"></script>
 <script src="preco-venda-nucleo.js?v=1"></script>
 <script>
   if (window['pdfjsLib']) {
@@ -8449,6 +8470,7 @@ Tupan</textarea>
     // Reaproveita a carga da sessão — menos quando as cotações em memória
     // não valem mais (cotação nova salva, login, troca de banco): aí o
     // Radar relê, senão calcularia sem o pedido que acabou de ser salvo.
+    if(radarCarregado && !forcar && !radarPagDados) carregarPagamentoRadar(false); // a leitura do prazo e do limite falhou antes: tenta de novo
     if(radarCarregado && !forcar && historicoEmMemoria()){ calcularERenderRadar(); return Promise.resolve(); }
     if(radarCarregando) return radarCarregando;
     radarCarregando = (async () => {
@@ -8474,6 +8496,7 @@ Tupan</textarea>
         }
         radarCarregado = true;
         await sincronizarCotacoes();
+        carregarPagamentoRadar(!!forcar); // sem esperar: a linha do pagamento entra quando chegar
         calcularERenderRadar();
       }catch(e){
         console.error(e);
@@ -8518,19 +8541,113 @@ Tupan</textarea>
     // Sugestao de fornecedor enquanto digita na busca (datalist nativa).
     const forn = [...new Set(radarLinhas.map(l => l.fornecedor).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     $('radarFornList').innerHTML = forn.map(f => '<option value="' + escapeHtml(f) + '"></option>').join('');
+    try{ calcularPagamentoRadar(); }catch(e){ console.error('prazo e limite no Radar:', e); radarPagamento.pronto = false; radarPagamento.erro = App.erroDe(e); }
     renderRadar();
+  }
+
+  // ── Prazo do fornecedor e limite de pagamento do mes (31/12/2026) ──
+  // Contas em compra-nucleo.js; o limite e' o do Painel (painel-nucleo.js).
+  // Carrega DEPOIS da lista: se falhar, o Radar continua inteiro e so' a
+  // linha do pagamento diz que nao carregou.
+  const C = CompraNucleo;
+  const LEITURA_DUP_RADAR = 'leituraRadarDup_v1';
+  const radarPagamento = { pronto: false, erro: null, prazos: {}, limites: {}, aPagar: {}, comprometido: { porMes: {}, total: 0, semPrazo: 0 } };
+  let radarPagDados = null, radarPagCarregando = null;  // { duplicatas, canceladas, metas }
+  function carregarPagamentoRadar(forcar){
+    if(radarPagCarregando) return radarPagCarregando;
+    if(radarPagDados && !forcar){ calcularPagamentoRadar(); return Promise.resolve(); }
+    radarPagCarregando = (async () => {
+      try{
+        const hoje = App.hojeISO();
+        // Desde o mes da nota mais antiga que o Radar le (DIAS_NOTAS_EMITIDAS):
+        // com a janela mais curta, "28/56/84" viraria "56/84". Sem data
+        // final: ha' fornecedor com parcela em 300 dias.
+        const ini = App.somarDias(hoje, -DIAS_NOTAS_EMITIDAS).slice(0, 8) + '01';
+        const col = firestoreDb.collection('duplicatas');
+        const fixos = (!forcar && painelFixos) ? painelFixos : null;
+        const [dup, metasSnap, cancSnap] = await Promise.all([
+          App.comAuth(() => App.lerComDelta({
+            consulta: col.where('vencimento', '>=', ini), delta: col, campo: 'alteradoEm',
+            chave: LEITURA_DUP_RADAR, versao: ini, hoje: hoje,
+            aceita: d => { const v = d.data().vencimento; return typeof v === 'string' && v >= ini; }
+          })),
+          fixos ? null : App.comAuth(() => firestoreDb.collection('metasMensais').get()),
+          fixos ? null : App.comAuth(() => firestoreDb.collection('notas').where('status', '==', 'cancelada').get())
+        ]);
+        let metas = fixos && fixos.metas, canceladas = fixos && fixos.canceladas;
+        if(!fixos){
+          metas = Object.create(null); canceladas = Object.create(null);
+          metasSnap.forEach(d => { metas[d.id] = d.data(); });
+          cancSnap.forEach(d => { canceladas[d.id] = true; });
+        }
+        radarPagDados = { duplicatas: dup.docs.map(d => d.data()), metas: metas, canceladas: canceladas };
+        radarPagamento.erro = null;
+        calcularPagamentoRadar();
+      }catch(e){
+        console.error('prazo e limite no Radar:', e);
+        radarPagamento.pronto = false; radarPagamento.erro = App.erroDe(e);
+      }finally{ radarPagCarregando = null; }
+      if(radarCarregado) renderRadar();
+    })();
+    return radarPagCarregando;
+  }
+  function calcularPagamentoRadar(){
+    if(!radarPagDados) return;
+    const hoje = App.hojeISO(), D = radarPagDados;
+    // A meta mexida no Painel nesta sessao vale na hora.
+    const metas = (painelFixos && painelFixos.metas) || D.metas;
+    const cancelada = (ch) => !!D.canceladas[ch] || ((notasInfoPorChave[ch] || {}).status === 'cancelada');
+    const compras = C.comprasPorFornecedor({ notas: notasEmitidasCache || [], duplicatas: D.duplicatas, cancelada: cancelada, indice: C.indiceFornecedores(radarLinhas) });
+    radarPagamento.prazos = C.prazosPorFornecedor(compras);
+    radarPagamento.aPagar = C.aPagarPorMes(D.duplicatas, cancelada);
+    radarPagamento.comprometido = C.comprometidoPorMes(radarLinhas, radarPagamento.prazos, hoje);
+    radarPagamento.limites = {};
+    Object.keys(metas).forEach(mes => {
+      if(metas[mes].objetivo != null) radarPagamento.limites[mes] = PainelNucleo.resumoDoMes({ mes: mes, objetivo: metas[mes].objetivo }, hoje).limite;
+    });
+    radarPagamento.pronto = true;
+  }
+  // A linha do pagamento no cabecalho do fornecedor. valor = o que o
+  // "Criar cotação" desta aba levaria (0 = so' o prazo).
+  function htmlPagamento(forn, valor){
+    const P = radarPagamento;
+    if(P.erro) return '<div class="rd-pag">💳 prazo e limite não carregaram (' + escapeHtml(P.erro) + ')</div>';
+    if(!P.pronto) return radarPagCarregando ? '<div class="rd-pag">💳 lendo prazos e limite do mês…</div>' : '';
+    const p = P.prazos[forn];
+    if(!p) return '<div class="rd-pag">💳 sem nota com boleto nos últimos ' + DIAS_NOTAS_EMITIDAS + ' dias: prazo desconhecido</div>';
+    let h = '<div class="rd-pag"><span title="O prazo que mais se repete nos últimos ' + p.de + ' dia(s) de compra (última em ' + App.fmtData(p.ultima) + ')">💳 <b>' + p.dias.join('/') + ' dias</b> · ' + (p.de === 1 ? 'só 1 compra recente' : p.vezes + ' das ' + p.de + ' últimas compras') + '</span>';
+    if(valor > 0){
+      const o = { valor: valor, dias: p.dias, emissao: App.hojeISO(), limites: P.limites, aPagar: P.aPagar, comprometido: P.comprometido.porMes };
+      const meses = C.mesesDaCompra(o);
+      h += '<span>· faturando hoje:</span>' + meses.map(m => '<span class="rd-mes' + (m.vermelho ? ' cheio' : '') + '" title="' + escapeHtml(C.rotuloMes(m.mes) + ': ' + (m.limite == null ? 'sem objetivo no Painel, não há limite para comparar'
+          : 'limite ' + brl(m.limite) + ' − boletos ' + brl(m.aPagar) + ' − pedidos sem nota ' + brl(m.comprometido) + ' = ' + brl(m.livre) + ' livre; com esta compra ' + brl(m.depois))) + '">' +
+        (m.vermelho ? '⚠ ' : '') + C.rotuloMes(m.mes) + ' ' + brl(m.parcela) + (m.vermelho ? (m.jaPassou ? ' · limite já passou' : ' · passa do limite') : m.limite == null ? ' · sem meta' : '') + '</span>').join('');
+      if(meses.some(m => m.vermelho)){
+        const f = C.faturarAPartirDe(o);
+        h += '<b>' + (f.em ? 'faturar a partir de ' + App.fmtData(f.em) : 'não cabe no limite nem faturando em 120 dias: reduza ou divida a compra') + '</b>';
+      }
+    }
+    return h + '</div>';
   }
 
   const fmtQ = (q) => q == null ? '—' : Number(q).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
   function htmlChegando(l){
+    // Na ordem em que acontece: pedido -> faturado -> recebido; a ultima
+    // compra (do relatorio do sistema, com o preco) fecha a lista.
     const partes = [];
-    if(l.ultimaCompra) partes.push('🛒 últ. compra ' + App.fmtData(l.ultimaCompra.em) + (l.ultimaCompra.qtd != null ? ' · ' + fmtQ(l.ultimaCompra.qtd) : '') + (l.ultimaCompra.preco != null ? ' · ' + brl(l.ultimaCompra.preco) : ''));
-    if(l.carteira) partes.push('📝 pedido ' + (l.carteira.em ? App.fmtData(l.carteira.em) : '') + ' · ' + fmtQ(l.carteira.qtd) +
-      (l.carteira.aberto > 0 && l.carteira.aberto < l.carteira.qtd ? ' (falta chegar ' + fmtQ(l.carteira.aberto) + ')' : '') + (l.carteira.fornecedor ? ' · ' + escapeHtml(l.carteira.fornecedor) : '') +
-      (l.carteira.entregue ? ' <span style="color:var(--profit);">(entregue)</span>' : l.carteira.faturada ? ' <span style="color:var(--profit);">(faturado — atualize a cotação)</span>' : l.carteira.velho ? ' <span style="color:var(--loss);">(há ' + l.carteira.dias + ' dias sem nota — confira e atualize a cotação)</span>' : ''));
-    if(l.faturado) partes.push('🧾 faturado ' + (l.faturado.em ? App.fmtData(l.faturado.em) : '') + ' · ' + fmtQ(l.faturado.qtd) + (l.faturado.numero ? ' · NF ' + escapeHtml(l.faturado.numero) : ''));
-    if(l.recebido) partes.push('📦 recebido ' + (l.recebido.em ? App.fmtData(l.recebido.em) : '') + ' · ' + fmtQ(l.recebido.qtd));
     if(l.pedido && l.flags.pedidoFeito) partes.push('✔ pedido feito ' + App.fmtData(l.pedido.em) + ' · ' + fmtQ(l.pedido.qtd) + (l.pedido.ref ? ' · ' + escapeHtml(l.pedido.ref) : ''));
+    if(l.carteira){
+      const c = l.carteira;
+      // Pedido que ja' veio em parte: qtd e' so' o que resta dele. "Falta
+      // faturar" = sem nota nenhuma; o que tem nota esta' na linha de baixo.
+      const soResto = c.restante > 0 && c.restante === c.qtd;
+      partes.push('📝 pedido ' + (c.em ? App.fmtData(c.em) : '') + ' · ' + (soResto ? 'falta faturar ' : '') + fmtQ(c.qtd) + (soResto ? ' (o resto já veio)' : '') +
+        (c.aberto > 0 && c.aberto < c.qtd ? ' (falta faturar ' + fmtQ(c.aberto) + ')' : '') + (c.fornecedor ? ' · ' + escapeHtml(c.fornecedor) : '') +
+        (c.entregue ? ' <span style="color:var(--profit);">(entregue)</span>' : c.faturada ? ' <span style="color:var(--profit);">(faturado — atualize a cotação)</span>' : c.velho ? ' <span style="color:var(--loss);">(há ' + c.dias + ' dias sem nota — confira e atualize a cotação)</span>' : ''));
+    }
+    if(l.faturado) partes.push('🧾 faturado ' + (l.faturado.em ? App.fmtData(l.faturado.em) : '') + ' · ' + fmtQ(l.faturado.qtd) + (l.faturado.numero ? ' · NF ' + escapeHtml(l.faturado.numero) : ''));
+    if(l.recebido) partes.push('📦 recebido ' + (l.recebido.em ? App.fmtData(l.recebido.em) : '') + ' · ' + fmtQ(l.recebido.qtd) + (l.recebido.notas > 1 ? ' · ' + l.recebido.notas + ' notas' : ''));
+    if(l.ultimaCompra) partes.push('🛒 últ. compra ' + App.fmtData(l.ultimaCompra.em) + (l.ultimaCompra.qtd != null ? ' · ' + fmtQ(l.ultimaCompra.qtd) : '') + (l.ultimaCompra.preco != null ? ' · ' + brl(l.ultimaCompra.preco) : ''));
     return partes.length ? '<div class="mono">' + partes.join('<br>') + '</div>' : '<span class="mono">—</span>';
   }
   function renderRadar(){
@@ -8562,10 +8679,11 @@ Tupan</textarea>
       $('radarListaMsg').textContent = radarLinhas.length ? 'Nada nesta aba com esses filtros.' : '';
       return;
     }
-    const cortados = v.fora.length - v.visiveis.length;
-    $('radarListaMsg').textContent = !v.mostrar ? lista.length + ' produto(s)'
+    const daBusca = v.visiveis.length - v.deForn.length;
+    const cortados = v.mostrar ? v.fora.length - daBusca : 0;
+    $('radarListaMsg').textContent = !v.visiveis.length ? lista.length + ' produto(s)'
       : lista.length + ' produto(s) nesta aba + ' + v.visiveis.length + ' fora dela' +
-        (cortados > 0 ? ' (mostrando os ' + v.visiveis.length + ' primeiros de ' + v.fora.length + ': refine a busca para ver os outros)' : '');
+        (cortados > 0 ? ' (mostrando os ' + daBusca + ' primeiros de ' + v.fora.length + ' da busca: refine para ver os outros)' : '');
     const periodoDias = R.periodoDoRadar(radarDoc, radarParametros).dias;
     const exibidos = lista.concat(v.visiveis);
     const foraCods = new Set(v.visiveis.map(l => l.codigo));
@@ -8626,6 +8744,8 @@ Tupan</textarea>
   function blocosRadar(lista, foraCods, codsOcultos){
     const abaComCotacao = abaComCotacaoRadar();
     const ehFora = (l) => !!(foraCods && foraCods.has(l.codigo));
+    const totalPorForn = {};
+    radarLinhas.forEach(l => { const f = l.fornecedor || 'Sem fornecedor'; totalPorForn[f] = (totalPorForn[f] || 0) + 1; });
     return R.porFornecedor(lista).map(g => {
       const recolhido = radarRecolhidos.has(chaveGrupo(g.fornecedor));
       const temNome = g.linhas.some(l => !!l.fornecedor);
@@ -8640,10 +8760,17 @@ Tupan</textarea>
       // ou um produto de fora da aba, que pode receber quantidade de reforco.
       const comCotacao = abaComCotacao && (daAba.some(itemCotavelRadar) || deFora.length > 0);
       const valor = daAba.reduce((s, l) => s + (l.valorSugestao || 0), 0);
+      const aCotar = daAba.filter(itemCotavelRadar).reduce((s, l) => s + (l.valorSugestao || 0), 0);
+      const todosAbertos = radarFornTodos.has(chaveGrupo(g.fornecedor));
+      const faltam = oculto || radarAba === 'todos' || !daAba.length ? 0 : (totalPorForn[g.fornecedor] || 0) - daAba.length;
+      const nomeAttr = escapeHtml(g.fornecedor);
+      const botaoTodos = faltam <= 0 ? '' : ' <button type="button" class="btn secondary mini" data-rd-todos="' + nomeAttr + '" aria-pressed="' + todosAbertos + '" title="' +
+        (todosAbertos ? 'Volta a mostrar só os produtos desta aba">🛒 Só ' + (radarAba === 'comprar' ? 'a comprar' : 'os desta aba') : 'Mostra também os outros ' + faltam + ' produtos do fornecedor: estoque, vendas e cobertura de cada um">📋 Mostrar todos os produtos (' + (daAba.length + faltam) + ')') + '</button>';
+      const botaoImprimir = ' <button type="button" class="btn secondary mini" data-rd-imprimir="' + nomeAttr + '" title="Imprime os produtos deste fornecedor que estão na tela, com espaço para anotar a quantidade">🖨 Imprimir</button>';
       return {
         cabecalho: '<tr class="rd-forn-cab' + (recolhido ? ' recolhido' : '') + '" data-rd-grupo="' + escapeHtml(g.fornecedor) + '" title="Clique para ' + (recolhido ? 'expandir' : 'recolher') + ' os produtos"><td colspan="7"><span class="rd-seta">▾</span><b>' + escapeHtml(g.fornecedor) + '</b> <span class="mono">· ' + daAba.length + ' produto(s)' +
           (deFora.length ? ' + ' + deFora.length + ' fora da aba' : '') + (comCotacao && valor ? ' · ' + brl(valor) : '') + '</span>' +
-          (comCotacao ? ' <button type="button" class="btn secondary mini" data-rd-cotacao="' + escapeHtml(g.fornecedor) + '" title="Abre a Cotação com estes produtos e quantidades já preenchidos">📝 Criar cotação</button>' : '') + botaoOcultar + '</td></tr>',
+          (comCotacao ? ' <button type="button" class="btn secondary mini" data-rd-cotacao="' + escapeHtml(g.fornecedor) + '" title="Abre a Cotação com estes produtos e quantidades já preenchidos">📝 Criar cotação</button>' : '') + botaoTodos + botaoImprimir + botaoOcultar + htmlPagamento(g.fornecedor, abaComCotacao ? aCotar : 0) + '</td></tr>',
         linhas: recolhido ? [] : R.ordenar(daAba, radarAba).concat(deFora)
       };
     });
@@ -8696,6 +8823,18 @@ Tupan</textarea>
     (linhas || []).forEach(l => { (l.fornecedor && chaves.has(norm(l.fornecedor)) ? ocultas : visiveis).push(l); });
     return { visiveis: visiveis, ocultas: ocultas };
   }
+  // ── "Mostrar todos os produtos" do fornecedor (31/12/2026) ──
+  // O que falta para ver o fornecedor inteiro, alem do que ja' esta' na
+  // tela: primeiro o que vende mais, por ultimo o que nao vende nem tem
+  // estoque. Entram como os "fora da aba" da busca (selo da situacao e
+  // campo de reforco para levar 'a cotacao). Puro.
+  const radarFornTodos = new Set();   // chaveGrupo(fornecedor): a escolha vale por aba, nesta sessao
+  function produtosRestantes(linhas, fornecedores, jaNaTela){
+    if(!fornecedores.size) return [];
+    const ja = new Set((jaNaTela || []).map(l => l.codigo));
+    return (linhas || []).filter(l => fornecedores.has(l.fornecedor || 'Sem fornecedor') && !ja.has(l.codigo))
+      .sort((a, b) => (b.vendas || 0) - (a.vendas || 0) || (b.estoque || 0) - (a.estoque || 0) || String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+  }
   function partesDoRadar(){
     return separarOcultosDoRadar(radarLinhas, radarParametros.fornecedoresOcultos, normalizarTexto);
   }
@@ -8703,6 +8842,11 @@ Tupan</textarea>
     const p = partesDoRadar();
     const v = separarForaDaAba(p.visiveis, radarAba, App.termosDaBusca($('buscaRadar')), radarVerFora, RD_MAX_FORA, p.ocultas);
     v.codsOcultos = new Set(p.ocultas.map(l => l.codigo));
+    // "Mostrar todos os produtos" de um fornecedor que esta' na lista.
+    const naLista = new Set(v.lista.concat(v.visiveis).map(l => l.fornecedor || 'Sem fornecedor'));
+    const abertos = new Set([...naLista].filter(f => radarFornTodos.has(chaveGrupo(f))));
+    v.deForn = produtosRestantes(p.visiveis, abertos, v.lista.concat(v.visiveis));
+    v.visiveis = v.visiveis.concat(v.deForn);
     return v;
   }
   // A lista dos ocultos, para voltar a mostrar. O botao so' existe
@@ -8837,10 +8981,34 @@ Tupan</textarea>
   const irParaAbaRadar = (a) => { radarAba = a; renderRadar(); };
   App.delegar($('radarChips'), 'click', '.chip-filtro', (b) => irParaAbaRadar(b.dataset.aba));
   App.delegar($('radarLista'), 'click', 'tr.rd-forn-cab', (tr, ev) => {
-    if(ev.target.closest('button')) return; // "Criar cotacao" nao recolhe
+    if(ev.target.closest('button, .rd-pag')) return; // botoes e a linha do pagamento nao recolhem
     const k = chaveGrupo(tr.dataset.rdGrupo);
     if(radarRecolhidos.has(k)) radarRecolhidos.delete(k); else radarRecolhidos.add(k);
     renderRadar();
+  });
+  App.delegar($('radarLista'), 'click', '[data-rd-todos]', (b) => {
+    const k = chaveGrupo(b.dataset.rdTodos);
+    if(radarFornTodos.has(k)) radarFornTodos.delete(k); else { radarFornTodos.add(k); radarRecolhidos.delete(k); }
+    renderRadar();
+  });
+  // Papel: os produtos do fornecedor que estao na tela (so' os da aba, ou
+  // todos quando "Mostrar todos" esta' ligado), na mesma ordem.
+  App.delegar($('radarLista'), 'click', '[data-rd-imprimir]', (b) => {
+    const forn = b.dataset.rdImprimir;
+    const doForn = (l) => (l.fornecedor || 'Sem fornecedor') === forn;
+    const v = visaoDoRadar();
+    const lista = R.ordenar(v.lista.filter(doForn), radarAba).concat(v.visiveis.filter(doForn));
+    if(!lista.length){ App.toast('Nada para imprimir deste fornecedor.', 'info'); return; }
+    const aba = (R.ABAS[radarAba] || R.ABAS.todos).rotulo;
+    const p = radarPagamento.pronto ? radarPagamento.prazos[forn] : null;
+    $('relatorioImpressao').innerHTML = C.htmlImpressao(lista, {
+      fornecedor: forn, hoje: App.hojeISO(), hora: App.horaAgora(), estoqueDe: radarDoc && radarDoc.importadoEm,
+      titulo: radarFornTodos.has(chaveGrupo(forn)) || radarAba === 'todos' ? 'Todos os produtos' : aba, prazo: p ? p.dias.join('/') : ''
+    });
+    document.body.classList.add('imprimindo');
+    const limpar = () => { document.body.classList.remove('imprimindo'); window.removeEventListener('afterprint', limpar); };
+    window.addEventListener('afterprint', limpar);
+    window.print();
   });
   $('radarRecolherTodos').addEventListener('click', () => {
     const v = visaoDoRadar();

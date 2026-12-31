@@ -719,6 +719,27 @@ eqRec('nota vinculada sem documento carregado nao vira "recebida"',
        /reforcos\.forEach\(l => \{ delete radarReforco\[l\.codigo\]; \}\)/.test(ix)], [true, true]);
   }
 
+  // ── "Mostrar todos os produtos" do fornecedor ──
+  {
+    const restantes = new Function(extrair('produtosRestantes') + '\nreturn produtosRestantes;')();
+    const L = (codigo, forn, vendas, estoque) => ({ codigo: codigo, nome: 'P' + codigo, fornecedor: forn, vendas: vendas, estoque: estoque });
+    const linhas = [L('1', 'FORN A', 10, 0), L('2', 'FORN A', 0, 0), L('3', 'FORN A', 50, 9), L('4', 'FORN A', 0, 7), L('5', 'OUTRO', 99, 1), L('6', '', 1, 1)];
+    const cods = (a) => a.map(l => l.codigo);
+    eqRec('Radar: mostrar todos traz o resto do fornecedor, sem repetir, do que mais vende ao parado sem estoque',
+      cods(restantes(linhas, new Set(['FORN A']), [linhas[0]])), ['3', '4', '2']);
+    eqRec('Radar: sem fornecedor aberto nao traz nada; "Sem fornecedor" tambem pode ser aberto',
+      [restantes(linhas, new Set(), []).length, cods(restantes(linhas, new Set(['Sem fornecedor']), []))], [0, ['6']]);
+    const b = corpo('blocosRadar'), h = corpo('htmlChegando');
+    const pos = (t, xs) => xs.map(x => t.indexOf(x));
+    const crescente = (a) => a.every((v, i) => v >= 0 && (!i || v > a[i - 1]));
+    eqRec('Radar: botoes na ordem Criar cotacao, Mostrar todos, Imprimir, Ocultar',
+      crescente(pos(b.slice(b.lastIndexOf('cabecalho:')), ['Criar cotação', 'botaoTodos', 'botaoImprimir', 'botaoOcultar'])), true);
+    eqRec('Radar: historico na ordem pedido, faturado, recebido, ultima compra',
+      crescente(pos(h, ['📝 pedido', '🧾 faturado', '📦 recebido', '🛒 últ. compra'])), true);
+    eqRec('Radar: falha ao ler prazo e limite nao derruba a lista (carga sem await, erro so na linha do pagamento)',
+      [/await sincronizarCotacoes\(\); carregarPagamentoRadar\(!!forcar\);/.test(ix), /radarPagamento\.pronto = false; radarPagamento\.erro = App\.erroDe\(e\);/.test(corpo('carregarPagamentoRadar'))], [true, true]);
+  }
+
   // ── Fornecedores ocultos no Radar ──
   {
     const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();

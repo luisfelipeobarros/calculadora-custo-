@@ -426,7 +426,7 @@ ali.
 node testes/executar.js
 ```
 
-Não precisa instalar nada. São trinta e três etapas, em vinte e três frentes:
+Não precisa instalar nada. São trinta e quatro etapas, em vinte e quatro frentes:
 
 0. **Versões dos arquivos compartilhados** — `testes/versoes.js`: o
    `?v=` de cada arquivo é o mesmo em todos os HTML, e arquivo que mudou
@@ -630,6 +630,11 @@ Não precisa instalar nada. São trinta e três etapas, em vinte e três frentes
     dias zerado (relatório Compras_Radar): a média corrigida pela falta
     de estoque (divide pelos dias com estoque, no mínimo 30; venda
     concentrada e encomenda ficam fora) e a aba "Em falta".
+15c2. **Compra: prazo, limite do mês e impressão** — em `compra-nucleo.js`
+    (Radar): de qual fornecedor é a nota (pelo código de barras), a moda
+    dos 3 últimos dias de compra, as parcelas contra o limite do Painel,
+    pedido sem nota contado no mês, "faturar a partir de" e as colunas da
+    lista impressa. Os valores do teste são inventados: o repositório é público.
 15d. **Preço × venda** — 35 verificações em `preco-venda-nucleo.js` (tela
     Preço × venda da Calculadora): leitura dos documentos do dia, média
     por dia só com os dias que têm dado, os dias incertos em volta da
@@ -1227,3 +1232,34 @@ sem mudança de tabela. As regras estão no cabeçalho do
 - O widget de sugestão de busca do Google roda dentro de um `<iframe
   sandbox>`. É HTML de fora, e o Google exige exibi-lo — mas ele não
   precisa (nem deve) ter acesso ao Firestore nem ao resto da página.
+
+---
+
+## 31/12/2026: Radar, a compra vista pelo pagamento
+
+- **Faixa do fornecedor**, nesta ordem: "📝 Criar cotação", "📋 Mostrar
+  todos os produtos" (alterna com "🛒 Só a comprar"; vale por aba, na
+  sessão), "🖨 Imprimir" e "🙈 Ocultar". Os produtos que "Mostrar todos"
+  acrescenta usam o mesmo caminho dos "fora da aba" da busca: selo da
+  situação e campo de reforço para levar à cotação; não entram no valor.
+- **Imprimir** leva o que está na tela daquele fornecedor
+  (`CompraNucleo.htmlImpressao`, `#relatorioImpressao`): código, produto,
+  estoque, vendas/mês, cobertura, a caminho (pedido sem nota + faturado),
+  sugestão e quantidade em branco.
+- **Linha 💳 do pagamento** (`compra-nucleo.js`, novo): o prazo que mais se
+  repete nos últimos 3 dias de compra e o mês de cada parcela se a
+  sugestão fosse faturada hoje. Vermelho = o mês passa do limite do Painel
+  (60% do objetivo), contando os boletos emitidos e os pedidos que ainda
+  não têm nota (carteira em aberto e "Pedido feito", como se faturados
+  hoje no prazo habitual). "Faturar a partir de" é o primeiro dia em que
+  nenhuma parcela cai em mês vermelho. Mês sem objetivo não tem limite.
+  Valores pelo custo da última compra, sem ST nem frete.
+- **Leitura:** `duplicatas` por `App.lerComDelta` (completa uma vez por dia
+  em cada navegador, depois só o que mudou). Carrega depois da lista; se
+  falhar, o Radar segue e só essa linha avisa.
+- **Chegando / histórico** na ordem pedido, faturado, recebido, última
+  compra. "Falta chegar" virou "falta faturar": é a parte sem nota.
+- **Recebido** soma as notas (e linhas) do produto que entraram no mesmo
+  dia; antes mostrava só a primeira. `movimentos[ean].recebido.notas`.
+- `radar-nucleo.js` v=15 mudou só em `movimentos`, que a importação
+  automática não usa: a cópia do Apps Script continua válida.

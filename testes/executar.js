@@ -4,8 +4,8 @@
 
       node testes/executar.js
 
-  Nao precisa instalar nada — so' o Node. Sao trinta e tres etapas,
-  em vinte e tres frentes (a lista canonica, com o que cada uma cobre,
+  Nao precisa instalar nada — so' o Node. Sao trinta e quatro etapas,
+  em vinte e quatro frentes (a lista canonica, com o que cada uma cobre,
   esta' no README, secao "Rodando os testes"):
 
   - calculo.js         — nucleo de calculo vs formula original (200 mil
@@ -48,6 +48,9 @@
                          contador (layout de 19 colunas): leitura em
                          pares D/C, natureza pelo caminho do dinheiro,
                          grupo por conta/historico/regra e resumo do mes.
+  - compra.js          — Radar: prazo habitual do fornecedor, parcelas
+                         contra o limite do mes, "faturar a partir de"
+                         e a lista impressa.
   - vendas-compras.js  — cruzamento vendas x compras x titulos por
                          fornecedor (planilha do dashboard x notas x
                          duplicatas pelo vencimento) e o vinculo
@@ -84,6 +87,7 @@ const etapas = [
   ['DANFE simplificado', 'danfe.js', []],
   ['Fiscal (NCM & ST)', 'fiscal.js', []],
   ['Radar de estoque e compras', 'radar.js', []],
+  ['Compra: prazo, limite do mes e impressao', 'compra.js', []],
   ['Preco x venda (historico por dia)', 'preco-venda.js', []],
   ['Concorrentes em lote (planilha)', 'concorrentes.js', []],
   ['Assistencias e reclamacoes', 'assistencias.js', []],
