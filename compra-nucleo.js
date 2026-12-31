@@ -242,11 +242,11 @@
       '<th class="rl-q">COBERTURA</th><th class="rl-q">A CAMINHO</th><th class="rl-q">SUGESTÃO</th><th class="rl-q rl-anotar">QUANTIDADE</th></tr></thead><tbody>' +
       lista.map(function (l) {
         var vem = aCaminho(l);
-        return '<tr><td>' + e(l.codigo) + '</td><td>' + e(l.nome) + '</td><td class="rl-q">' + q(l.estoque) + '</td>' +
+        return '<tr><td>' + e(l.codigo) + '</td><td>' + e(l.nome) + (l.palete ? '<br><small>palete ' + q(l.palete.m2) + ' m²</small>' : '') + '</td><td class="rl-q">' + q(l.estoque) + '</td>' +
           '<td class="rl-q">' + q(Math.round((l.mediaMes || 0) * 100) / 100) + '</td>' +
           '<td class="rl-q">' + (l.coberturaDias == null ? 'sem venda' : l.coberturaDias + ' d') + '</td>' +
           '<td class="rl-q">' + (vem > 0 ? q(vem) : '—') + '</td>' +
-          '<td class="rl-q">' + (l.sugestao > 0 ? '<b>' + q(l.sugestao) + '</b>' : '—') + '</td><td class="rl-anotar"></td></tr>';
+          '<td class="rl-q">' + (l.sugestao > 0 ? '<b>' + q(l.sugestao) + '</b>' + (l.palete && l.palete.qtd ? '<br>' + l.palete.qtd + ' pal.' : '') : '—') + '</td><td class="rl-anotar"></td></tr>';
       }).join('') + '</tbody></table>' +
       '<div class="rl-vazio">' + lista.length + ' produto(s)' + (total > 0 ? ' · sugestão de compra: <b>' + e(App.brl(total)) + '</b> (custo da última compra, sem ST nem frete)' : '') + '</div></div>';
   }

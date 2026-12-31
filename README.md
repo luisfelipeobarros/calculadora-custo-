@@ -1273,6 +1273,15 @@ sem mudança de tabela. As regras estão no cabeçalho do
   dias (`baixoGiroCarencia`), pelas notas recebidas ou pela última compra.
   O valor parado é só o do estoque antigo. Os dois prazos estão na tela;
   `baixoGiroMax` gravado antes é ignorado.
+- **Palete fechado** (`palete-nucleo.js`): em piso, revestimento e porcelanato
+  a sugestão vira paletes inteiros. A tabela (`config/paletes`, botão
+  "📦 Paletes") tem trecho do nome do fornecedor, formato, m² da caixa e
+  caixas por palete; o m² do palete é calculado. O produto é achado pelo m²
+  da caixa e pelo formato que estão no nome dele. "Arredondar o palete"
+  (`paleteRegra`): mais próximo, no mínimo 1, ou sempre para cima. Se um
+  palete só passa dos dias de baixo giro, o item sai de Comprar e vai para
+  Conferir. Produto fora da tabela fica em m², com aviso. O reforço
+  digitado também é ajustado para palete fechado.
 - **Leitura:** `duplicatas` por `App.lerComDelta` (completa uma vez por dia
   em cada navegador, depois só o que mudou). Carrega depois da lista; se
   falhar, o Radar segue e só essa linha avisa.

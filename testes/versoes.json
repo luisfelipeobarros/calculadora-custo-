@@ -16,8 +16,8 @@
     "hash": "4c8788a483e8a656"
   },
   "compra-nucleo.js": {
-    "v": 4,
-    "hash": "4d41cfc765a67ba5"
+    "v": 5,
+    "hash": "9ea46ba36a6d238b"
   },
   "concorrentes-nucleo.js": {
     "v": 7,
@@ -55,13 +55,17 @@
     "v": 6,
     "hash": "371eb5374cdfe048"
   },
+  "palete-nucleo.js": {
+    "v": 1,
+    "hash": "d5ab646acdc4e61d"
+  },
   "preco-venda-nucleo.js": {
     "v": 1,
     "hash": "eb70dfbf884c5423"
   },
   "radar-nucleo.js": {
-    "v": 16,
-    "hash": "a4385e47467e0e25"
+    "v": 17,
+    "hash": "f26da73e6a8ce32c"
   },
   "simulador-nucleo.js": {
     "v": 7,
