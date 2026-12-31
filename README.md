@@ -1286,6 +1286,11 @@ sem mudança de tabela. As regras estão no cabeçalho do
   fornecedor soma o peso do que iria para a cotação (sugestões e reforço) e
   diz quanto falta para fechar a carreta (`cargaMaxT`, padrão 48 t). Item sem
   peso na tabela é contado à parte. O peso também sai na impressão e no Excel.
+- **Fretes** (`frete-nucleo.js`, `config/fretes`, botão **🚚 Fretes**): como cada
+  fornecedor cobra — por tonelada, fixo por viagem (com a carga da viagem) ou por
+  m² —, por formato quando ele carrega em dois lugares. A faixa do fornecedor
+  mostra uma linha por origem, com o valor do frete. O Apps Script copia as
+  tabelas de paletes (peso) e de fretes para a planilha do dashboard todo dia.
 - **Leitura:** `duplicatas` por `App.lerComDelta` (completa uma vez por dia
   em cada navegador, depois só o que mudou). Carrega depois da lista; se
   falhar, o Radar segue e só essa linha avisa.

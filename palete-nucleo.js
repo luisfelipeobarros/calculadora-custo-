@@ -32,6 +32,7 @@
   if (!App || !App.centavos) throw new Error('palete-nucleo.js precisa de app-shared.js carregado antes.');
 
   var REGRAS = { proximo: 'palete mais próximo', cima: 'sempre para cima' };
+  var FOLGA_CARGA = 0.02; // carga a menos de 2% do limite conta como cheia: o peso da nota varia
   var TOLERANCIA_CAIXA = 0.006; // 2,53 no nome x 2,53 na tabela, sem depender do ponto flutuante
 
   function num(t) { return Number(String(t).replace(',', '.')); }
@@ -153,17 +154,20 @@
     });
     r.kg = Math.round(r.kg);
     if (!(limiteKg > 0) || !r.kg) return r;
-    r.cheias = Math.floor(r.kg / limiteKg);
-    r.resto = r.kg - r.cheias * limiteKg;
+    r.cheias = Math.floor(r.kg / limiteKg + FOLGA_CARGA);
+    r.resto = Math.max(0, r.kg - r.cheias * limiteKg);
+    if (r.cheias && r.resto <= limiteKg * FOLGA_CARGA) r.resto = 0;
     r.falta = r.resto > 0 ? limiteKg - r.resto : 0;
     r.paletes = qtdPal > 0 ? Math.floor(r.falta / (r.kg / qtdPal)) : 0;
     return r;
   }
   function toneladas(kg) { return (kg / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' t'; }
-  function textoCarga(c) {
+  // veiculo: 'carreta' (padrao) ou 'viagem', as duas no feminino.
+  function textoCarga(c, veiculo) {
     if (!c || !c.kg) return '';
-    return toneladas(c.kg) + (c.cheias ? ' · ' + c.cheias + (c.cheias === 1 ? ' carreta cheia' : ' carretas cheias') + (c.resto ? ' + ' + toneladas(c.resto) : '') : '') +
-      (c.falta ? ' · faltam ' + toneladas(c.falta) + ' para ' + (c.cheias ? 'fechar a próxima' : 'fechar a carreta') + (c.paletes ? ' (cerca de ' + plural(c.paletes) + ')' : '') : '') +
+    var um = veiculo || 'carreta', varios = um === 'viagem' ? 'viagens' : um + 's';
+    return toneladas(c.kg) + (c.cheias ? ' · ' + c.cheias + ' ' + (c.cheias === 1 ? um + ' cheia' : varios + ' cheias') + (c.resto ? ' + ' + toneladas(c.resto) : '') : '') +
+      (c.falta ? ' · faltam ' + toneladas(c.falta) + ' para ' + (c.cheias ? 'fechar a próxima' : 'fechar a ' + um) + (c.paletes ? ' (cerca de ' + plural(c.paletes) + ')' : '') : '') +
       (c.semPeso ? ' · ' + c.semPeso + ' item(ns) sem peso' : '');
   }
 

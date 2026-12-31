@@ -180,6 +180,8 @@
   .rd-pal-tab th{ position:sticky; top:0; background:var(--paper); text-align:left; padding:6px 8px; font-family:var(--font-mono); font-size:10.5px; text-transform:uppercase; color:var(--ink-soft); z-index:1; }
   .rd-pal-tab td{ padding:3px 8px; border-top:1px solid var(--line); }
   .rd-pal-tab input{ width:100%; min-width:70px; padding:5px 7px; border:1px solid var(--line); border-radius:4px; font-size:13.5px; background:#fff; color:var(--ink); }
+  .rd-pal-tab select{ width:100%; min-width:140px; padding:5px 7px; border:1px solid var(--line); border-radius:4px; font-size:13.5px; background:#fff; color:var(--ink); }
+  .rd-pal-tab input:disabled{ background:var(--paper); color:var(--ink-soft); }
   .rd-pal-tab .m2{ font-family:var(--font-mono); white-space:nowrap; }
   .rd-pal-pe{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0 0; }
   .rd-pal-pe input[type=search]{ width:220px; }
@@ -811,7 +813,7 @@ Tupan</textarea>
           <ul>
             <li><strong>Venda por dia</strong>: a venda do período dividida pelos dias. Com <strong>Corrigir pela falta</strong> ligado, quem ficou zerado divide só pelos dias com estoque (no mínimo 30), para a falta não parecer pouca venda.</li>
             <li><strong>Palete fechado</strong>: em piso, revestimento e porcelanato a sugestão vira paletes inteiros, conforme <strong>Arredondar o palete</strong>. As caixas por palete estão no botão <strong>📦 Paletes</strong>. Se um palete só já passa dos dias de baixo giro, o produto vai para <strong>Conferir</strong>.</li>
-            <li><strong>🚚 Carga</strong>: o peso da compra de cada fornecedor e quanto falta para fechar a carreta, pelo <strong>Limite da carreta</strong>. O reforço digitado entra na conta.</li>
+            <li><strong>🚚 Carga</strong>: o peso da compra de cada fornecedor e quanto falta para fechar a carreta, pelo <strong>Limite da carreta</strong> ou, no frete fixo, pela carga da viagem. O reforço digitado entra na conta. Em <strong>🚚 Fretes</strong> você escolhe como cada fornecedor cobra: por tonelada, fixo por viagem ou por m².</li>
             <li><strong>Carteira</strong>: itens de cotação com status "pedido", ainda sem nota.</li>
             <li><strong>Faturado</strong>: notas já emitidas que ainda não entraram no sistema, pelo código de barras.</li>
             <li><strong>Coluna Vendas</strong>: o número maior é a venda do período; embaixo, a média por mês (já corrigida, quando faltou estoque).</li>
@@ -879,11 +881,13 @@ Tupan</textarea>
         <span></span>
         <span style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn secondary mini" id="radarPaletesBtn" aria-expanded="false" title="Quantas caixas vão no palete de cada fornecedor e formato. A sugestão de piso sai em paletes fechados.">📦 Paletes</button>
+          <button type="button" class="btn secondary mini" id="radarFretesBtn" aria-expanded="false" title="Como cada fornecedor cobra o frete: por tonelada, fixo por viagem ou por m². Vale para a carga do Radar e para as margens do dashboard.">🚚 Fretes</button>
           <button type="button" class="btn secondary mini" id="radarOcultosBtn" style="display:none;" aria-expanded="false" title="Fornecedores que não entram nas abas, nos totais nem no Excel do Radar. Clique para ver a lista e voltar a mostrar."></button>
           <button type="button" class="btn secondary mini" id="radarRecolherTodos" title="Recolhe ou expande os produtos de todos os fornecedores">▸ Recolher todos</button>
         </span>
       </div>
       <div id="radarPaletesPainel" class="rd-ocultos" style="display:none;"></div>
+      <div id="radarFretesPainel" class="rd-ocultos" style="display:none;"></div>
       <div id="radarOcultosPainel" class="rd-ocultos" style="display:none;"></div>
       <div id="radarLista"></div>
       <p class="nota-explicativa" id="radarListaMsg" style="display:block;"></p>
@@ -1170,7 +1174,8 @@ Tupan</textarea>
 <script src="concorrentes-nucleo.js?v=7"></script>
 <script src="radar-nucleo.js?v=19"></script>
 <script src="compra-nucleo.js?v=6"></script>
-<script src="palete-nucleo.js?v=3"></script>
+<script src="palete-nucleo.js?v=4"></script>
+<script src="frete-nucleo.js?v=1"></script>
 <script src="preco-venda-nucleo.js?v=1"></script>
 <script>
   if (window['pdfjsLib']) {
@@ -8394,6 +8399,14 @@ Tupan</textarea>
       radarPaletesErro = '';
     }).catch(e => { radarPaletesErro = App.erroDe(e); console.error('paletes:', e); });
   }
+  // Como cada fornecedor cobra o frete (config/fretes, ver frete-nucleo.js).
+  let radarFretes = [], radarFretesErro = '';
+  function lerFretesRadar(){
+    return App.comAuth(() => exigirDb().collection('config').doc('fretes').get()).then(d => {
+      radarFretes = (d.exists && Array.isArray(d.data().linhas)) ? d.data().linhas : [];
+      radarFretesErro = '';
+    }).catch(e => { radarFretesErro = App.erroDe(e); console.error('fretes:', e); });
+  }
   // Devolve true/false (gravou ou não). Gravação que falha devolve os
   // campos ao que vale de verdade: antes o campo ficava com o valor novo
   // na tela e o cálculo seguia com o antigo.
@@ -8543,7 +8556,7 @@ Tupan</textarea>
       try{
         const [docVendas, , , historicoOk] = await Promise.all([
           lerResumoRadar(),
-          Promise.all([lerParametrosRadar(), lerPaletesRadar()]),
+          Promise.all([lerParametrosRadar(), lerPaletesRadar(), lerFretesRadar()]),
           (produtosCache && produtosCache.length && !forcar) ? Promise.resolve() : atualizarListaSalvos(),
           // Sem forcar, vale a memória da sessão (se há); o "⟳ Recarregar"
           // do Radar e o login relêem as cotações do servidor.
@@ -8724,6 +8737,7 @@ Tupan</textarea>
     renderOcultosRadar();
     renderSoPisos();
     renderPaletesRadar();
+    renderFretesRadar();
     $('radarResumo').innerHTML = [
       ['comprar', 'Comprar', c.comprar + (c.valorComprar ? ' · ' + brl(c.valorComprar) : ''), c.comprar ? 'alerta' : ''],
       ['emFalta', 'Em falta (zerado com venda)', c.emFalta + (c.emFalta ? ' · ' + c.faltaSemPedido + ' sem pedido' : ''), c.faltaSemPedido ? 'alerta' : ''],
@@ -8800,17 +8814,19 @@ Tupan</textarea>
   function itemCotavelRadar(l){
     return !!l && l.sugestao > 0 && !(l.flags && l.flags.pedidoFeito);
   }
-  // Peso do que "Criar cotação" levaria: as sugestoes da aba e o reforco
-  // digitado nos produtos de fora dela.
+  // Peso e frete do que "Criar cotação" levaria: as sugestoes da aba e o
+  // reforco digitado nos produtos de fora dela. Uma frase por origem.
   function cargaRadar(daAba, deFora){
     const itens = daAba.filter(itemCotavelRadar).map(l => ({ linha: l, m2: l.sugestao }))
       .concat(deFora.filter(l => radarReforco[l.codigo] > 0).map(l => ({ linha: l, m2: radarReforco[l.codigo] })));
     // So' ha' o que pesar onde ha' piso com palete; o resto nao vira aviso.
-    return itens.some(i => i.linha.palete) ? PaleteNucleo.carga(itens, limiteCarretaT() * 1000) : null;
+    return FreteNucleo.textos(FreteNucleo.cargas(itens, radarFretes, limiteCarretaT() * 1000));
   }
   function htmlCarga(daAba, deFora){
-    const t = PaleteNucleo.textoCarga(cargaRadar(daAba, deFora));
-    return t ? '<span title="Peso bruto da compra (kg por m² das notas), com a carreta de ' + fmtQ(limiteCarretaT()) + ' t. Para completar, use Mostrar todos os produtos e digite o reforço.">🚚 <b>' + escapeHtml(t.split(' · ')[0]) + '</b>' + escapeHtml(t.slice(t.split(' · ')[0].length)) + '</span>' : '';
+    return cargaRadar(daAba, deFora).map(t => {
+      const p = t.split(' · ')[0];
+      return '<span title="Peso bruto da compra (kg por m² das notas). Frete fixo usa a carga da viagem que está em 🚚 Fretes; os outros, a carreta de ' + fmtQ(limiteCarretaT()) + ' t. Para completar, use Mostrar todos os produtos e digite o reforço.">🚚 <b>' + escapeHtml(p) + '</b>' + escapeHtml(t.slice(p.length)) + '</span>';
+    }).join('<br>');
   }
   // Comprar e Conferir saem por fornecedor, como o relatorio do Etiquetas:
   // uma linha de cabecalho com o fornecedor, quantos itens e o valor, e os
@@ -9059,6 +9075,78 @@ Tupan</textarea>
     App.toast('Paletes salvos.', 'info');
     if(radarCarregado) calcularERenderRadar();
   });
+  // ── Tabela de fretes ── (mesmo jeito da de paletes: edita uma copia)
+  let radarFretesEd = null;
+  function valeFrete(l){
+    const t = FreteNucleo.porTonelada(l);
+    if(l.tipo === 'm2') return Number(l.valor) > 0 ? brl(Number(l.valor)) + ' por m²' : '—';
+    return t == null ? '—' : brl(t) + ' por t · ' + brl(t * 15 / 1000) + ' no m² de 15 kg';
+  }
+  function linhaFreteEd(l, i){
+    const v = l.tipo === 'viagem';
+    return '<tr data-i="' + i + '"><td><input type="text" data-k="forn" value="' + escapeHtml(l.forn || '') + '" aria-label="Fornecedor"></td><td><input type="text" data-k="formatos" value="' + escapeHtml(brNum(l.formatos)) + '" placeholder="todos os outros" aria-label="Formatos"></td>' +
+      '<td><input type="text" data-k="origem" value="' + escapeHtml(l.origem || '') + '" aria-label="Origem"></td>' +
+      '<td><select data-k="tipo" aria-label="Como cobra">' + Object.keys(FreteNucleo.TIPOS).map(k => '<option value="' + k + '"' + (k === l.tipo ? ' selected' : '') + '>' + FreteNucleo.TIPOS[k] + '</option>').join('') + '</select></td>' +
+      '<td><input type="text" inputmode="decimal" data-k="valor" value="' + escapeHtml(brNum(l.valor)) + '" aria-label="Valor do frete em reais"></td>' +
+      '<td><input type="text" inputmode="decimal" data-k="carga" value="' + (v ? escapeHtml(brNum(l.carga)) : '') + '"' + (v ? '' : ' disabled') + ' aria-label="Toneladas por viagem"></td>' +
+      '<td class="m2">' + valeFrete(l) + '</td><td><button type="button" class="btn secondary mini" data-fr-tirar="' + i + '" title="Tirar esta linha">✕</button></td></tr>';
+  }
+  function renderFretesRadar(){
+    const btn = $('radarFretesBtn'), painel = $('radarFretesPainel'), aberto = !!radarFretesEd;
+    btn.textContent = '🚚 Fretes' + (radarFretesErro ? ' (não carregaram)' : '');
+    btn.setAttribute('aria-expanded', aberto ? 'true' : 'false');
+    painel.style.display = aberto ? '' : 'none';
+    if(!aberto){ painel.innerHTML = ''; return; }
+    if(painel.dataset.pronto === '1') return;
+    painel.dataset.pronto = '1';
+    painel.innerHTML = '<p>Como cada fornecedor cobra o frete. Em <strong>Fixo por viagem</strong>, diga quantas toneladas costumam vir por viagem. Se o fornecedor carrega em dois lugares, use uma linha para cada, com os formatos; a linha sem formato vale para todos os outros. O dashboard usa esta tabela a partir da manhã seguinte.</p>' +
+      '<div class="rd-pal-rolar"><table class="rd-pal-tab"><thead><tr><th>Fornecedor (trecho do nome)</th><th>Formatos</th><th>Origem</th><th>Cobrança</th><th>Valor (R$)</th><th>Toneladas por viagem</th><th>Equivale a</th><th></th></tr></thead><tbody>' +
+      radarFretesEd.map(linhaFreteEd).join('') + '</tbody></table></div>' +
+      '<div class="rd-pal-pe"><button type="button" class="btn secondary mini" data-fr-nova>＋ Linha</button><button type="button" class="btn mini" data-fr-salvar>Salvar fretes</button><button type="button" class="btn secondary mini" data-fr-fechar>Fechar sem salvar</button></div>';
+  }
+  function fecharFretes(){ radarFretesEd = null; $('radarFretesPainel').dataset.pronto = ''; renderFretesRadar(); }
+  $('radarFretesBtn').addEventListener('click', () => {
+    if(radarFretesErro){ App.toast('A tabela de fretes não carregou (' + radarFretesErro + '). Toque em "⟳ Recarregar".', 'info'); return; }
+    if(radarFretesEd){ fecharFretes(); return; }
+    radarFretesEd = radarFretes.map(l => Object.assign({}, l)).sort((a, b) => String(a.forn).localeCompare(String(b.forn), 'pt-BR') || String(b.formatos).localeCompare(String(a.formatos), 'pt-BR'));
+    renderFretesRadar();
+  });
+  $('radarFretesPainel').addEventListener('input', (ev) => {
+    const t = ev.target;
+    if(!t.dataset.k) return;
+    const tr = t.closest('tr'), l = radarFretesEd[Number(tr.dataset.i)], c = tr.querySelector('[data-k="carga"]');
+    l[t.dataset.k] = (t.dataset.k === 'valor' || t.dataset.k === 'carga') && t.value.trim() ? App.parseNumeroBR(t.value) : t.value;
+    if(t.dataset.k === 'tipo'){
+      c.disabled = t.value !== 'viagem';
+      if(c.disabled){ c.value = ''; l.carga = ''; } else c.focus();
+    }
+    tr.querySelector('.m2').textContent = valeFrete(l);
+  });
+  $('radarFretesPainel').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button');
+    if(!b) return;
+    if('frFechar' in b.dataset){ fecharFretes(); return; }
+    if('frNova' in b.dataset){
+      radarFretesEd.push({ forn: '', formatos: '', origem: '', tipo: 'tonelada', valor: '', carga: '' });
+      const corpo = $('radarFretesPainel').querySelector('tbody');
+      corpo.insertAdjacentHTML('beforeend', linhaFreteEd(radarFretesEd[radarFretesEd.length - 1], radarFretesEd.length - 1));
+      corpo.lastElementChild.querySelector('input').focus();
+      return;
+    }
+    if('frTirar' in b.dataset){ radarFretesEd[Number(b.dataset.frTirar)] = null; b.closest('tr').remove(); return; }
+    if(!('frSalvar' in b.dataset)) return;
+    const c = FreteNucleo.conferirTabela(radarFretesEd.filter(l => l && (l.forn || l.formatos || l.origem || l.valor)));
+    if(c.erros.length){ App.toastErro('Confira a tabela de fretes', new Error(c.erros.slice(0, 4).join('; '))); return; }
+    if(!c.linhas.length){ App.toast('A tabela ficou vazia: nada foi salvo.', 'info'); return; }
+    b.disabled = true;
+    try{
+      await App.comAuth(() => exigirDb().collection('config').doc('fretes').set({ linhas: c.linhas, alteradoEm: App.hojeISO() }));
+    }catch(e){ b.disabled = false; App.toastErro('Erro ao salvar os fretes', e); return; }
+    radarFretes = c.linhas;
+    fecharFretes();
+    App.toast('Fretes salvos.', 'info');
+    if(radarCarregado) renderRadar();
+  });
   // arrayUnion / arrayRemove: duas pessoas ocultando fornecedores
   // diferentes ao mesmo tempo nao apagam a escolha uma da outra.
   // Para voltar a mostrar, sai TODA grafia guardada que da' o mesmo nome.
@@ -9202,7 +9290,7 @@ Tupan</textarea>
     $('relatorioImpressao').innerHTML = C.htmlImpressao(lista, {
       fornecedor: forn, hoje: App.hojeISO(), hora: App.horaAgora(), estoqueDe: radarDoc && radarDoc.importadoEm,
       titulo: (radarFornTodos.has(chaveGrupo(forn)) || radarAba === 'todos' ? 'Todos os produtos' : aba) + ($('rdSoPisos').checked ? ' · só pisos' : ''), prazo: p ? p.dias.join('/') : '',
-      carga: abaComCotacaoRadar() ? PaleteNucleo.textoCarga(cargaRadar(v.lista.filter(doForn), v.visiveis.filter(doForn))) : ''
+      carga: abaComCotacaoRadar() ? cargaRadar(v.lista.filter(doForn), v.visiveis.filter(doForn)).join(' | ') : ''
     });
     document.body.classList.add('imprimindo');
     const limpar = () => { document.body.classList.remove('imprimindo'); window.removeEventListener('afterprint', limpar); };

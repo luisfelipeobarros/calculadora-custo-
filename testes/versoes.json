@@ -43,6 +43,10 @@
     "v": 5,
     "hash": "a028a79e3108628a"
   },
+  "frete-nucleo.js": {
+    "v": 1,
+    "hash": "52494dbe2c3d4aa3"
+  },
   "lancamentos-nucleo.js": {
     "v": 8,
     "hash": "c1ef6fcb9c323fe6"
@@ -56,8 +60,8 @@
     "hash": "371eb5374cdfe048"
   },
   "palete-nucleo.js": {
-    "v": 3,
-    "hash": "6fec5d171607aa9b"
+    "v": 4,
+    "hash": "cb1299361748a4c8"
   },
   "preco-venda-nucleo.js": {
     "v": 1,

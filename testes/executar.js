@@ -50,6 +50,7 @@
                          grupo por conta/historico/regra e resumo do mes.
   - palete.js          — Radar: m2 da caixa e formato pelo nome, palete
                          do produto e arredondamento da sugestao
+  - frete.js           — Radar: frete por tonelada, por viagem e por m2
   - compra.js          — Radar: prazo habitual do fornecedor, parcelas
                          contra o limite do mes, "faturar a partir de"
                          e a lista impressa.
@@ -91,6 +92,7 @@ const etapas = [
   ['Radar de estoque e compras', 'radar.js', []],
   ['Compra: prazo, limite do mes e impressao', 'compra.js', []],
   ['Paletes: compra de piso em palete fechado', 'palete.js', []],
+  ['Fretes: por tonelada, por viagem e por m2', 'frete.js', []],
   ['Preco x venda (historico por dia)', 'preco-venda.js', []],
   ['Concorrentes em lote (planilha)', 'concorrentes.js', []],
   ['Assistencias e reclamacoes', 'assistencias.js', []],
